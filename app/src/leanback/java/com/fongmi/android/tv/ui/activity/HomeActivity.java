@@ -249,8 +249,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     /** 内容区重建后补落焦的延时：等新内容布局完成再判断「焦点是不是真的丢了」。 */
     private static final long HOME_FOCUS_RESTORE_DELAY = 400L;
-    /** 筛选后等内容的兜底：1.5s 还没回来就先滚到列表并安排落焦（网络慢/失败时不至于卡在分类行）。 */
-    private static final long FILTER_REVEAL_TIMEOUT = 1500L;
 
     /**
      * 自动备份的最小间隔（R101 / 复审 R11）。
@@ -507,14 +505,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 同一分类内调整条件时保留并覆盖。从详情页返回首页不清（老人调好的条件不该丢）。</p>
      */
     private HashMap<String, String> mFilterExtend = new HashMap<>();
-    /**
-     * 筛选条件改过、正等内容到达后「揭示列表」（R164）。
-     *
-     * <p>为什么要有它：筛选一改，内容区立刻被清空重建、请求还在路上；此时无论往哪落焦
-     * 都没有可聚焦的内容行。与其猜一个固定延时，不如记下这个标志，在
-     * {@code onContentResult} 里内容真正到位的那一刻再滚动 + 落焦。</p>
-     */
-    private boolean pendingReveal;
     private HistoryPresenter mPresenter;
     private HomeChipPresenter mChipPresenter;
     private SiteViewModel mViewModel;
@@ -781,10 +771,8 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 //   第二个根因：那两种情况下首行不再是功能区行（是空态卡或 chips 行）⇒ position 永远
                 //   不为 0 ⇒ 标题栏被永久隐藏。标题栏现在**恒显示**，不随选中行变化。
                 if (mPresenter.isDelete()) setHistoryDelete(false);
-                // R166：兜底纠正 —— 只要焦点落进分类行（不管是谁放的），下一帧就校正到当前分类。
-                // 前三层（拦截 / 目标解析 / ViewHolder 落焦）任一失效都能被这里接住；
-                // focusCurrentChip 内部会先取消待发加载，所以即使先落到「推荐」也不会换内容。
-                if (mChipRow != null && position == mAdapter.indexOf(mChipRow)) mBinding.recycler.post(() -> focusCurrentChip());
+                // R167：删掉 R162 的「进入分类行时预对齐选中位置」——它只改对齐、改不了焦点落点，
+                // 留着只会让人误以为有拦截。落点交给框架默认行为（用户定案：不再追求锁定分类）。
             }
         });
         // 内容区滚动到底时自动加载分类下一页（CustomScroller 用通用 LayoutManager API 判定触底：
@@ -905,11 +893,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
             // R141：分类页 1 且非空 → 记入首屏缓存，供下次切回该分类时秒显
             if (first && mShownChip instanceof Class type) mChipCache.put(type.getTypeId(), result);
             addVideo(mResult = result);
-            // R164：筛选后的内容到位 ⇒ 立刻揭示（滚动 + 落焦），不再等固定延时
-            if (pendingReveal) {
-                pendingReveal = false;
-                mBinding.recycler.post(this::revealContentFirst);
-            }
         }
         Cache.clear().put(result);
         // 推荐内容（homeContent）会携带站源分类 class 列表，用它重建 chips（分类/翻页内容不带 types）。
@@ -1804,7 +1787,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     /** 焦点是否正停在第 0 行「功能区」里（含「行视图本身获得焦点」这种情形）。 */
     private boolean isFocusInFuncRow() {
         if (mFuncRow == null || mBinding == null) return false;
-        // R165：判据放宽到「选中行 == 功能区」。原来只看焦点视图是否在该行内：首帧 / 列表重建 /
+        // R167：判据放宽到「选中行 == 功能区」。原来只看焦点视图是否在该行内：首帧 / 列表重建 /
         // 焦点暂缺时 getCurrentFocus() 为 null ⇒ 恒 false ⇒ 返回键每次都走「落功能区 + 清零」
         // ⇒ 连续按很多次也退不出去、而且没有任何提示。
         if (mBinding.recycler.getSelectedPosition() == 0) return true;
@@ -1883,7 +1866,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         if (isFinishing() || isDestroyed() || mBinding == null) return;
         if (getSupportFragmentManager().findFragmentByTag(HomeFilterDialog.TAG) instanceof DialogFragment dialog) dialog.dismiss();
         if (mPresenter.isDelete()) setHistoryDelete(false);
-        // R166（用户定案）：主页键复位后落「功能区」—— 与返回键同一落点，回来第一眼就是那排大按钮。
+        // R167（用户定案）：主页键复位后落「功能区」—— 与返回键同一落点，回来第一眼就是那排大按钮。
         scrollToTopAndFocus();
         resetBackTaps();
     }
@@ -1916,87 +1899,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         mViewModel.homeContent();
     }
 
-
-    /**
-     * 把焦点落到「当前分类」的 chip 上（R166）。
-     *
-     * <p><b>三层有序，任何一层失败都不冒充成功</b>：</p>
-     * <ol>
-     *   <li>先解析目标（正在展示的分类 → 高亮项）；解析不出来就返回 false、<b>不吞键</b>，
-     *       绝不拿「第 0 项」兜底 —— 那正是历次「落到推荐」的来源之一。</li>
-     *   <li>行在屏：{@code setSelectedPosition} + 行内 scrollToPosition + <b>ViewHolder.requestFocus</b>，
-     *       三帧重试。⛔ 不再按 tag 找子视图：分类行的直接子是包装层，tag 在内层，匹配必然失败。</li>
-     *   <li>行不在屏：先把它滚进视口，下一帧重入；最多两轮。</li>
-     * </ol>
-     *
-     * <p>进入前会取消待发的 chip 加载：万一框架先把焦点丢到「推荐」并触发了 250ms 防抖，
-     * 也能在它真正请求前掐掉，内容不会被换掉。</p>
-     */
-    private boolean focusCurrentChip() {
-        return focusCurrentChip(0);
-    }
-
-    private boolean focusCurrentChip(int attempt) {
-        if (mChipRow == null || mChipItems == null || mBinding == null) return false;
-        int index = indexOfCurrentChip();
-        if (index < 0) return false;                     // 目标不明：交回框架，不吞键
-        App.removeCallbacks(mChipRunnable);              // 掐掉「落错项」可能触发的加载
-        View row = findAttachedRow(mChipRow);
-        if (row instanceof HorizontalGridView) {
-            HorizontalGridView grid = (HorizontalGridView) row;
-            if (grid.getSelectedPosition() != index) grid.setSelectedPosition(index);
-            grid.scrollToPosition(index);
-            focusChipHolder(grid, index, 0);
-            return true;
-        }
-        if (attempt >= 2) return false;
-        int chipIndex = mAdapter.indexOf(mChipRow);
-        if (chipIndex < 0) return false;
-        mBinding.recycler.scrollToPosition(chipIndex);
-        mBinding.recycler.post(() -> focusCurrentChip(attempt + 1));
-        return true;
-    }
-
-    /** 当前分类在 chips 里的位置：优先「正在展示」，其次「高亮」；都没有返回 -1。 */
-    private int indexOfCurrentChip() {
-        int index = mChipItems.indexOf(mShownChip);
-        if (index >= 0) return index;
-        return mChipItems.indexOf(mChipSelected);
-    }
-
-    /** 在行内按 adapter position 找 ViewHolder 并落焦；两帧内还找不到就放弃。 */
-    private void focusChipHolder(HorizontalGridView grid, int index, int attempt) {
-        RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(index);
-        if (holder != null) {
-            // 已经在目标项上就别重复 requestFocus（兜底纠正会重复调到这里）
-            if (!holder.itemView.isFocused()) holder.itemView.requestFocus();
-            return;
-        }
-        if (attempt < 2) grid.post(() -> focusChipHolder(grid, index, attempt + 1));
-    }
-
-    /**
-     * 揭示内容区第一行：先滚动、再落焦（R164）。
-     *
-     * <p>⛔ 原实现只扫「已在屏上」的行：筛选刚触发时内容已被清空重建、请求还没回来，
-     * 必然扫不到 ⇒ 返回 false ⇒ 调用方回落分类行 ⇒ 用户看到的是分类行而不是列表。
-     * 现在先 {@code scrollToPosition(内容首行)}，再在两帧内扫一次，覆盖「内容刚到、还没 attach」。</p>
-     *
-     * @return true = 这一帧就落焦成功；false = 已安排滚动与重试（不代表失败）
-     */
-    private boolean revealContentFirst() {
-        if (mChipRow == null || mBinding == null) return false;
-        int chipIndex = mAdapter.indexOf(mChipRow);
-        if (chipIndex < 0) return false;
-        if (focusContentFirst()) return true;
-        if (chipIndex + 1 < mAdapter.size()) mBinding.recycler.scrollToPosition(chipIndex + 1);
-        mBinding.recycler.post(() -> {
-            if (isFinishing() || isDestroyed() || mBinding == null) return;
-            if (!focusContentFirst()) mBinding.recycler.post(this::focusContentFirst);
-        });
-        return false;
-    }
-
     /** 焦点当前是否落在首页列表（recycler）内。 */
     private boolean isFocusInRecycler() {
         View focused = getCurrentFocus();
@@ -2022,41 +1924,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         if (mChipAdapter.size() > 0) mChipAdapter.notifyArrayItemRangeChanged(0, mChipAdapter.size());
     }
 
-
-    /**
-     * 方向键落焦收口（R165）：上翻 / 下翻进入分类行时，落「当前分类」。
-     *
-     * <p>为什么放在 Activity 这一层：R164 把它挂在 {@code VerticalGridView.setOnKeyInterceptListener}
-     * 上，而按键分发是「父容器把事件直接交给焦点子项」—— 焦点在海报 / chip 上时那个回调可能
-     * 根本不执行，于是上翻仍落第一个子项（推荐）。{@code Activity.dispatchKeyEvent} 一定能先拿到
-     * 事件（菜单键就是因为放在这里才稳定生效）。</p>
-     *
-     * <p>命中条件：上翻且焦点行在分类行以下、下翻且焦点行在分类行以上（功能区）。
-     * 分类行内部的左右移动、分类行按上回功能区都不拦。</p>
-     *
-     * @return true = 已落焦并吞掉这次按键；false = 交回框架（绝不会「吞了键但焦点没动」）
-     */
-    private boolean interceptChipNavigation(KeyEvent event) {
-        if (!KeyUtil.isActionDown(event)) return false;
-        boolean up = KeyUtil.isUpKey(event);
-        boolean down = KeyUtil.isDownKey(event);
-        if (!up && !down) return false;
-        if (mChipRow == null || mChipItems == null || mChipItems.isEmpty()) return false;
-        View focused = getCurrentFocus();
-        if (focused == null) return false;
-        // R166：判据用「焦点在哪个区域」，不用 adapter position（包装层会返回 -1）。
-        View chipRow = findAttachedRow(mChipRow);
-        boolean inChipRow = chipRow != null && isDescendantOf(focused, chipRow);
-        if (up) {
-            // 上翻：只有「在内容区」才拦（分类行内按上应去功能区，功能区按上交给系统）
-            if (inChipRow || isFocusInFuncRow() || !isFocusInRecycler()) return false;
-        } else if (!isFocusInFuncRow()) {
-            // 下翻：只有「在功能区」才拦
-            return false;
-        }
-        return focusCurrentChip();
-    }
-
     /**
      * 菜单键作用域（R162）：焦点是否停在「分类行以下」的内容行。
      *
@@ -2065,14 +1932,14 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      */
     private boolean isFilterScopeFocused() {
         if (mChipRow == null || mBinding == null) return false;
+        int chipIndex = mAdapter.indexOf(mChipRow);
+        if (chipIndex < 0) return false;
         View focused = getCurrentFocus();
         if (focused == null) return false;
-        // R166：判据改成「视图归属」，不再依赖 adapter position（行是包装层时它可能返回 -1）。
-        // 生效范围也放宽到**分类行本身**（用户定案：在分类行上按菜单也要能开筛选）。
-        View chipRow = findAttachedRow(mChipRow);
-        if (chipRow != null && isDescendantOf(focused, chipRow)) return true;
-        if (isFocusInFuncRow()) return false;   // 功能区：静默
-        return isFocusInRecycler();             // 分类行以下的内容行：生效
+        // R167：作用域放宽到**分类行本身**（用户定案：分类行上按菜单也能打开筛选）。
+        View row = rowOf(focused);
+        if (row == null) return false;
+        return mBinding.recycler.getChildAdapterPosition(row) >= chipIndex;
     }
 
     /** 取焦点视图所在的**行**（recycler 的直接子视图）；不在 recycler 内返回 null。 */
@@ -2806,27 +2673,14 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // 面板里选值「立即生效」（与手机端一致）：保存条件后用 **force** 重新请求当前分类。
         // ⛔ 必须 force：筛选不改分类，mShownChip 去重键会把请求拦掉。
         mFilterExtend = new HashMap<>(extend);
-        pendingReveal = true;
         loadChip(mShownChip, true);
-        // 弹窗还开着也先把视野下移到列表：关闭时第一眼就是筛选结果，而不是分类行
-        int chipIndex = mChipRow == null ? -1 : mAdapter.indexOf(mChipRow);
-        if (chipIndex >= 0) mBinding.recycler.post(() -> mBinding.recycler.scrollToPosition(chipIndex + 1));
     }
 
     @Override
     public void onFilterClosed() {
-        // R166（用户定案）：不论有没有改条件、有没有按过重置，**关闭面板一律把焦点送到内容行第一行**。
-        // 内容可能还在加载（只有进度行）⇒ 先滚到列表位置，由 pendingReveal 在内容到达时落焦；
-        // 这里只挂 1.5s 兜底，超时仍没等到就先滚到列表并重试落焦。
-        pendingReveal = true;
-        int chipIndex = mChipRow == null ? -1 : mAdapter.indexOf(mChipRow);
-        if (chipIndex >= 0) mBinding.recycler.scrollToPosition(chipIndex + 1);
-        mBinding.recycler.post(this::revealContentFirst);
-        mBinding.recycler.postDelayed(() -> {
-            if (!pendingReveal || isFinishing() || isDestroyed() || mBinding == null) return;
-            pendingReveal = false;
-            revealContentFirst();
-        }, FILTER_REVEAL_TIMEOUT);
+        // R167（用户定案）：不论有没有改条件、有没有按过重置，关闭面板一律把焦点送到**内容行第一行**。
+        // focusContentRow 内部：已在屏上就落焦；不在屏就先滚到内容首行、两帧内再落焦（跳过标题行）。
+        focusContentRow();
     }
 
     /**
@@ -2849,6 +2703,26 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
             }
         }
         return false;
+    }
+
+    /** 把焦点送到 chips 行上「当前分类」那一项（与 {@link #focusChipRow()} 的区别：不是第一个，而是当前项）。 */
+    private void focusCurrentChip() {
+        if (mChipItems == null) return;
+        int index = mChipItems.indexOf(mShownChip);
+        if (index < 0) return;
+        int rowIndex = mAdapter.indexOf(mChipRow);
+        if (rowIndex < 0) return;
+        mBinding.recycler.scrollToPosition(rowIndex);
+        mBinding.recycler.post(() -> {
+            View row = findAttachedRow(mChipRow);
+            if (!(row instanceof RecyclerView)) return;
+            RecyclerView rv = (RecyclerView) row;
+            rv.scrollToPosition(index);
+            rv.post(() -> {
+                RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(index);
+                if (holder != null) holder.itemView.requestFocus();
+            });
+        });
     }
 
     /** 清掉所有分类的筛选选中态（切分类时调用，与 {@code mFilterExtend.clear()} 配对）。 */
@@ -2876,8 +2750,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
             showFilterDialog();
             return true;
         }
-        // R165：方向键落焦收口（详见 interceptChipNavigation 的说明）
-        if (interceptChipNavigation(event)) return true;
         if (KeyUtil.isActionDown(event) && KeyUtil.isDownKey(event) && getCurrentFocus() == mBinding.title) {
             // ⚠ 2026-10-17 起这是**保留的兜底分支**：标题已不再可聚焦（见 setFocus 的说明），
             // 正常情况下 getCurrentFocus() 不会是 title，此分支不会命中；保留它是为了万一
@@ -2965,7 +2837,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     protected void onBackInvoked() {
-        // ⓪⓪⓪ R101（v5 定稿，R165 扩了一条）：**本应用已是系统默认桌面** ⇒ 首页的返回键只做导航，不退出。
+        // ⓪⓪⓪ R101（v5 定稿）：**本应用已是系统默认桌面** ⇒ 首页的返回键什么都不做。
         //
         // 为什么这是对的，而不是「砍功能」：
         //   ① 桌面的根没有「后面」。原生 Android TV 桌面、小米桌面、EMUI 桌面在主页按返回键
@@ -2978,12 +2850,10 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         //      **零代码**：DesktopResolver 在「自己是默认桌面」时集合为空 ⇒ isDesktop() 恒 false
         //      ⇒ HomeGuardService 空转，既不需要 suppress()，也不需要改它一行。
         //
-        // 为什么保留下面三个分支：**它们都不是退出，是「别卡住我」或「回到上一级」**。
+        // 为什么保留下面两个分支：**它们不是退出，是「别卡住我」**。
         //   · 启动画面（无数据源 / 无网时一直转圈）按返回必须能进内容态，否则老人只能干等；
-        //   · 历史删除模式按返回必须能退出该模式，否则整页都不能用；
-        //   · 焦点不在功能区时按返回 = 回到最上面那一级（R165 新增，用户定案）：
-        //     桌面没有「上一级」，但「回顶部」仍是有用的导航，且绝不能因此退出。
-        // 除这三种情况外：不计数、不弹框、不 finish、不置 isUserExited、不给任何提示
+        //    · 历史删除模式按返回必须能退出该模式，否则整页都不能用。
+        // 除这两种情况外：不计数、不弹框、不 finish、不置 isUserExited、不给任何提示
         //（用户定案：默认桌面形态下不留指路提示 —— 一般由家人设置好再交给老人）。
         if (LauncherInfo.isSelfHome(this)) {
             resetBackTaps();
@@ -2992,10 +2862,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 showContent();
             } else if (mPresenter.isDelete()) {
                 setHistoryDelete(false);
-            } else if (!isFocusInFuncRow()) {
-                // R165：默认桌面也允许返回键做「回到最上面一级」的导航（用户定案：不退出、不计数、不提示）。
-                // 焦点已在功能区时保持无动作 —— 与原生电视桌面在主页按返回的体感一致。
-                scrollToTopAndFocus();
             }
             return;
         }
@@ -3026,15 +2892,17 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
             setHistoryDelete(false);
             return;
         }
-        // ④ 焦点不在功能区：返回 = 回到最上面那一级（R165 定案：**一律落功能区**）。
+        // ④ 焦点不在功能区：返回 = 回到最上面那一级（R167 定案：**一律落功能区**）。
         //    这是导航、不是退出意图 ⇒ 清零连按、不提示。
-        //    ⛔ 原来的「焦点在分类行 → 回内容区」分支已删除（与「返回一律落功能区」冲突）。
+        //    ⛔ 原来的「焦点在分类行 → 回内容区」分支已删除：它与「返回一律落功能区」冲突，
+        //      也是「返回键落点难以预期」的来源之一。
         if (!isFocusInFuncRow()) {
             resetBackTaps();
             scrollToTopAndFocus();
             return;
         }
         // ⑤ 已在功能区：本次计一次（taps 已自增）；只在第一次提示一句
+        //（系统 Toast 撑不住连续 show，三次里只提示这一下）
         if (taps == 1) Notify.center(R.string.elder_exit_count);
     }
 
@@ -3045,6 +2913,28 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 直接 {@code scrollToPosition} + 下一帧 {@link #firstFocusableIn} 落焦，复用与 {@link #focusChipRow()}
      * 同一套「行没绑上就滚过去再落焦」的处理。</p>
      */
+    private void focusContentRow() {
+        // ⛔ R163：原实现直接拿 chipIndex + 1 当「内容区第一行」，但这一行在有观看历史时是
+        //   「最近观看」的标题行（HeaderPresenter，不可聚焦）⇒ firstFocusableIn 返回 null ⇒
+        //   焦点纹丝不动，而调用方（返回键 ④ 分支）已经 resetBackTaps() ⇒
+        //   **在分类行按返回键完全失灵，且连按三次也退不出**。
+        //   现在自顶向下扫「分类行以下」的所有行，取第一个真正可聚焦的（跳过标题行 / 空态卡）。
+        if (focusContentFirst()) return;
+        int chipIndex = mAdapter.indexOf(mChipRow);
+        if (chipIndex < 0) return;
+        int contentIndex = chipIndex + 1;
+        if (contentIndex >= mAdapter.size()) return;
+        // 屏上确实没有可聚焦行（例如空态卡占满）⇒ 先把 chips 下方滚进来，再扫一次
+        mBinding.recycler.scrollToPosition(contentIndex);
+        mBinding.recycler.post(() -> {
+            if (isFinishing() || isDestroyed() || mBinding == null) return;
+            if (focusContentFirst()) return;
+            if (contentIndex >= mAdapter.size()) return;
+            View target = firstFocusableIn(findAttachedRow(mAdapter.get(contentIndex)));
+            if (target != null) target.requestFocus();
+        });
+    }
+
     /** 滚回列表顶部并把焦点落到第 0 行（功能区）第一个可聚焦项。R158 D3 断点 B-2 的落点。 */
     private void scrollToTopAndFocus() {
         mBinding.recycler.scrollToPosition(0);
