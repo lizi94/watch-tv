@@ -65,7 +65,7 @@ public class HomeGuardService extends AccessibilityService {
      * <p>用于实现「第二次放行」：老人误按一下主页键，我们拉回来；如果他紧接着又按了一次，
      * 说明是<b>真的想用桌面</b>，这时候再抢就是在跟人较劲了。</p>
      */
-    private static final long PAIR_WINDOW_MS = 10_000L;
+    private static final long PAIR_WINDOW_MS = 4_000L;
 
     /**
      * 「第二次按主页键」后的放行时长（毫秒）。
