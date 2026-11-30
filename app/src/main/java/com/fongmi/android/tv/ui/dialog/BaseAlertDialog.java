@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.WindowManager;
 
@@ -150,8 +151,24 @@ public abstract class BaseAlertDialog extends DialogFragment {
     protected void setWidth(float factor) {
         if (getDialog() == null || getDialog().getWindow() == null) return;
         WindowManager.LayoutParams params = getDialog().getWindow().getAttributes();
-        params.width = (int) (ResUtil.getScreenWidth() * factor);
+        params.width = (int) (windowWidthPx() * factor);
         getDialog().getWindow().setAttributes(params);
+    }
+
+    /**
+     * 弹窗宽度的基准像素（R168）。
+     *
+     * <p>⛔ 不要用 {@code ResUtil.getScreenWidth()}：它走 {@code App.get()}（Application 侧），
+     * 而 Application 的 orientation 不保证跟随 Activity 的 {@code sensorLandscape} ——
+     * 一旦被判成竖屏就返回<b>短边</b>（1080p → 1080），所有弹窗宽度只剩约 56%。</p>
+     *
+     * <p>这里取本弹窗所属 Activity 的 resources：{@code widthPixels} 是物理像素，不受字号档位的
+     * density 缩放影响；拿不到时再退回旧的全局方法（至少不会崩）。</p>
+     */
+    private int windowWidthPx() {
+        Context context = getContext();
+        if (context != null) return context.getResources().getDisplayMetrics().widthPixels;
+        return ResUtil.getScreenWidth();
     }
 
     // 注：内容过高时「按钮行被挤成 0 高」的问题不在窗口高度上，而是竖向 LinearLayout 的

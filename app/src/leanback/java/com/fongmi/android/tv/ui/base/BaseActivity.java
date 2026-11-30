@@ -8,6 +8,7 @@ import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -352,8 +353,10 @@ public abstract class BaseActivity extends AppCompatActivity {
      * @return 0 = 达到退出条件；1 = 本轮第一次（调用方需提示一次）；2 = 已提示过（静默）
      */
     protected int countBackTap() {
-        long now = System.currentTimeMillis();
-        if (now - lastBackTime > EXIT_TAP_WINDOW) backTaps = 0;
+        // R168：进程内的「4 秒窗口」必须用单调时钟。系统开机校时（NTP）会让墙钟一次跳几秒到几分钟，
+        // 窗口判断随之失真：往前跳会把连按清零（退不出去），往回跳会让窗口永不过期（误退）。
+        long now = SystemClock.elapsedRealtime();
+        if (lastBackTime != 0L && now - lastBackTime > EXIT_TAP_WINDOW) backTaps = 0;
         lastBackTime = now;
         if (++backTaps >= EXIT_TAPS) {
             resetBackTaps();
@@ -363,8 +366,10 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     protected boolean confirmExit() {
-        long now = System.currentTimeMillis();
-        if (now - lastBackTime < EXIT_INTERVAL) {
+        long now = SystemClock.elapsedRealtime();
+        // lastBackTime == 0 表示「还没按过」：elapsedRealtime 从开机起算，可能小于 2 秒，
+        // 不能直接拿 now - 0 比窗口（那会把开机头两秒的第一次按键判成「连按」而直接退出）。
+        if (lastBackTime != 0L && now - lastBackTime < EXIT_INTERVAL) {
             lastBackTime = 0L;
             return true;
         }

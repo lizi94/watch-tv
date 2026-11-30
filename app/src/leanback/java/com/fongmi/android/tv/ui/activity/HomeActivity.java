@@ -1841,14 +1841,10 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      */
     private boolean isFilterScopeFocused() {
         if (mChipRow == null || mBinding == null) return false;
-        int chipIndex = mAdapter.indexOf(mChipRow);
-        if (chipIndex < 0) return false;
-        View focused = getCurrentFocus();
-        if (focused == null) return false;
-        // R167：作用域放宽到**分类行本身**（用户定案：分类行上按菜单也能打开筛选）。
-        View row = rowOf(focused);
-        if (row == null) return false;
-        return mBinding.recycler.getChildAdapterPosition(row) >= chipIndex;
+        // R168：判据统一为「焦点在哪个区域」，不再比较 adapter position
+        //（行是包装层时它可能返回 -1，这正是历次「分类行按菜单没反应」的疑点）。
+        if (isFocusInFuncRow()) return false;      // 功能区：静默
+        return isFocusInRecycler();                // 分类行与内容区都在列表里：生效
     }
 
     /** 取焦点视图所在的**行**（recycler 的直接子视图）；不在 recycler 内返回 null。 */
@@ -2595,26 +2591,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         return false;
     }
 
-    /** 把焦点送到 chips 行上「当前分类」那一项（与 {@link #focusChipRow()} 的区别：不是第一个，而是当前项）。 */
-    private void focusCurrentChip() {
-        if (mChipItems == null) return;
-        int index = mChipItems.indexOf(mShownChip);
-        if (index < 0) return;
-        int rowIndex = mAdapter.indexOf(mChipRow);
-        if (rowIndex < 0) return;
-        mBinding.recycler.scrollToPosition(rowIndex);
-        mBinding.recycler.post(() -> {
-            View row = findAttachedRow(mChipRow);
-            if (!(row instanceof RecyclerView)) return;
-            RecyclerView rv = (RecyclerView) row;
-            rv.scrollToPosition(index);
-            rv.post(() -> {
-                RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(index);
-                if (holder != null) holder.itemView.requestFocus();
-            });
-        });
-    }
-
     /** 清掉所有分类的筛选选中态（切分类时调用，与 {@code mFilterExtend.clear()} 配对）。 */
     private void resetFilterSelection() {
         for (Class type : mHomeTypes) {
@@ -2692,38 +2668,45 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     protected void onBackInvoked() {
-        // ① 连按计数：窗口期内第三次按，任何状态都直接退出
-        int taps = countBackTap();
-        if (taps == 0) {
-            finish();
-            return;
-        }
-        // ② 启动画面：这一按只是「别等了，进首页」，但仍**计入**退出连按
-        //（2026-10-29 / R99 改：原先这里 resetBackTaps() 把计数清零，导致「无数据源、一直停在
-        //  启动画面」时每按一次都被清零 ⇒ 永远不会退出。启动画面按一次就进内容态，不存在
-        //  「按多了误退出」的风险，计数没必要作废。）
+        handleBack(false);
+    }
+
+    /**
+     * 首页返回键的唯一入口（R168 重写）。
+     *
+     * <p><b>为什么收成一个方法</b>：原来「导航回功能区」这件事在 ② / ③ / ④ 三处各写了一遍，
+     * R167 回滚时漏掉了 ③（桌面形态按返回完全无反应）。现在导航部分三包共用，
+     * 只有「是否允许退出」由 {@code selfHome} 决定，从结构上不会再漏分支。</p>
+     */
+    private void handleBack(boolean selfHome) {
+        // ① 启动画面：这一按只是「别等了，进首页」（仍计入退出连按）
         if (mBinding.progressLayout.isProgress()) {
             bootInteracted = true;
             showContent();
             return;
         }
-        // ③ 历史删除模式：先退出删除模式，不计入退出
+        // ② 历史删除模式：先退出删除模式，不计入退出
         if (mPresenter.isDelete()) {
             resetBackTaps();
             setHistoryDelete(false);
             return;
         }
-        // ④ 焦点不在功能区：返回 = 回到最上面那一级（R167 定案：**一律落功能区**）。
-        //    这是导航、不是退出意图 ⇒ 清零连按、不提示。
-        //    ⛔ 原来的「焦点在分类行 → 回内容区」分支已删除：它与「返回一律落功能区」冲突，
-        //      也是「返回键落点难以预期」的来源之一。
+        // ③ 导航：焦点不在功能区 ⇒ 回到最上面那一级（三包共用；不计退出、不提示）
         if (!isFocusInFuncRow()) {
             resetBackTaps();
             scrollToTopAndFocus();
             return;
         }
-        // ⑤ 已在功能区：本次计一次（taps 已自增）；只在第一次提示一句
-        //（系统 Toast 撑不住连续 show，三次里只提示这一下）
+        // ④ 退出：③ 是系统桌面，finish 会被系统立刻拉回（只会黑一下）⇒ 禁止
+        if (selfHome) {
+            resetBackTaps();
+            return;
+        }
+        int taps = countBackTap();
+        if (taps == 0) {
+            finish();
+            return;
+        }
         if (taps == 1) Notify.center(R.string.elder_exit_count);
     }
 
@@ -2735,24 +2718,18 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 同一套「行没绑上就滚过去再落焦」的处理。</p>
      */
     private void focusContentRow() {
-        // ⛔ R163：原实现直接拿 chipIndex + 1 当「内容区第一行」，但这一行在有观看历史时是
-        //   「最近观看」的标题行（HeaderPresenter，不可聚焦）⇒ firstFocusableIn 返回 null ⇒
-        //   焦点纹丝不动，而调用方（返回键 ④ 分支）已经 resetBackTaps() ⇒
-        //   **在分类行按返回键完全失灵，且连按三次也退不出**。
-        //   现在自顶向下扫「分类行以下」的所有行，取第一个真正可聚焦的（跳过标题行 / 空态卡）。
+        // R163：自顶向下扫「分类行以下」的所有行，取第一个真正可聚焦的（跳过不可聚焦的标题行）。
+        // R168：低配机一帧来不及完成布局 ⇒ 两帧内各试一次（不再只试一帧）。
         if (focusContentFirst()) return;
         int chipIndex = mAdapter.indexOf(mChipRow);
         if (chipIndex < 0) return;
         int contentIndex = chipIndex + 1;
         if (contentIndex >= mAdapter.size()) return;
-        // 屏上确实没有可聚焦行（例如空态卡占满）⇒ 先把 chips 下方滚进来，再扫一次
         mBinding.recycler.scrollToPosition(contentIndex);
         mBinding.recycler.post(() -> {
             if (isFinishing() || isDestroyed() || mBinding == null) return;
             if (focusContentFirst()) return;
-            if (contentIndex >= mAdapter.size()) return;
-            View target = firstFocusableIn(findAttachedRow(mAdapter.get(contentIndex)));
-            if (target != null) target.requestFocus();
+            mBinding.recycler.post(this::focusContentFirst);
         });
     }
 
