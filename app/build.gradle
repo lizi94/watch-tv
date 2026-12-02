@@ -28,8 +28,8 @@ android {
         //   勿再取 da41876：那是同一 versionCode=643 的链首，交互尚未恢复（R145 事故）。
         // R158：随标准版升 6.5.0，自启版升 6.5.1（两树恒差 1）。
         // R161：在线更新（GitHub Releases + 8 个下载加速节点），自启版随标准版升 6.5.3（两树恒差 1）。
-        versionCode 667
-        versionName "6.6.7"
+        versionCode 669
+        versionName "6.6.9"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]
@@ -49,9 +49,12 @@ android {
     productFlavors {
         leanbackHome {
             dimension "device"
+            // R169：③ 独占的标题栏网络状态指示（④ 守护版不显示，靠编译期常量把代码整段摘掉）
+            buildConfigField "boolean", "HOME_NET_STATUS", "true"
         }
         leanbackGuard {
             dimension "device"
+            buildConfigField "boolean", "HOME_NET_STATUS", "false"
             // 同 applicationId + 同 versionCode 的两个形态，靠后缀在「设置-应用信息」里可辨。
             // ⚠ 只用 versionCode 判新旧，后缀不参与升级比较。
             versionNameSuffix "-guard"

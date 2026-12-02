@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R169：标题栏网络状态「有线已连接」。画法 = 网口（圆角矩形 + 三个触点）+ 上方两根插针，
+     比抽象符号更容易被老人认成「插网线」。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:pathData="M9,3.4 V7"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M15,3.4 V7"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M4.2,7 H19.8 A1.8,1.8 0 0 1 21.6,8.8 V14.2 A1.8,1.8 0 0 1 19.8,16 H4.2 A1.8,1.8 0 0 1 2.4,14.2 V8.8 A1.8,1.8 0 0 1 4.2,7 Z"
+        android:strokeColor="@color/ag_text"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M8.4,10.8 V12.8"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:pathData="M12,10.8 V12.8"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:pathData="M15.6,10.8 V12.8"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+</vector>

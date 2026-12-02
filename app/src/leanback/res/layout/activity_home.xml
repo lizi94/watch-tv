@@ -58,6 +58,43 @@
                 android:textColor="@color/ag_text"
                 android:textSize="@dimen/ag_text_title" />
 
+            <!-- R169：首页数据源强制刷新（与右侧状态图标 / 设置齿轮同处标题栏）。
+                 落点理由：全仓没有"时间设置行"，唯一恒显示的是首页标题区（R99/R100 定案）；
+                 数据源加载失败时这里也必须可见，所以不放空态卡、不放设置页。
+                 视觉复用既有令牌：白胶囊（selector_item_round）+ 主色焦点环 + 聚焦主色字。 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/refresh"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/ag_icon_48"
+                android:layout_marginEnd="@dimen/ag_space_2"
+                android:background="@drawable/selector_item_round"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:minWidth="@dimen/ag_space_16"
+                android:nextFocusDown="@id/recycler"
+                android:paddingStart="@dimen/ag_space_4"
+                android:paddingEnd="@dimen/ag_space_4"
+                android:singleLine="true"
+                android:text="@string/home_refresh"
+                android:textColor="@color/text"
+                android:textSize="@dimen/ag_text_body" />
+
+            <!-- R169（仅 ③ 桌面版）：网络状态指示，与右侧设置齿轮成组。
+                 ⛔ 无底、focusable=false、无点击 —— 它不是入口，刻意不做成"白底胶囊按钮"，
+                    否则老人会当成按钮去点（R101 那条「不要无底图标」只约束可点击入口）。
+                 ⛔ 判据只看「有活动网络 + INTERNET」，不看 VALIDATED（R131：国内电视大量拿不到该位，
+                    用它判异常会让图标常年飘红）。 -->
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/netStatus"
+                android:layout_width="@dimen/ag_space_8"
+                android:layout_height="@dimen/ag_space_8"
+                android:layout_marginEnd="@dimen/ag_space_2"
+                android:focusable="false"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_net_off"
+                android:visibility="gone" />
+
             <!-- ⛔⛔ R101：设置入口从功能行移到标题栏（与时间并排、紧邻其左）。
                  为什么必须显式写 nextFocusDown：VerticalGridView 会自己处理 DPAD 方向键，
                  几何相邻在部分 ROM 上不足以把焦点交回来 —— 写死 id 就与 ROM 无关。

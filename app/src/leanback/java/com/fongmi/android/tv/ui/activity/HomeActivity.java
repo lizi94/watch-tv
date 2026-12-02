@@ -1,7 +1,10 @@
 package com.fongmi.android.tv.ui.activity;
 
 import android.annotation.SuppressLint;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -25,6 +28,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.Product;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.config.LiveConfig;
@@ -76,6 +80,7 @@ import com.fongmi.android.tv.utils.GuardSelfHeal;
 import com.fongmi.android.tv.utils.KeyUtil;
 import com.fongmi.android.tv.utils.LauncherInfo;
 import com.fongmi.android.tv.utils.NetAwait;
+import com.fongmi.android.tv.utils.NetStatusWatcher;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.Task;
@@ -287,6 +292,19 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 成功但列表为空时才说「暂无推荐内容」。</p>
      */
     private boolean configFailed;
+
+    /** R169：首页数据源强制刷新 —— 进行中标记（连按不重复发）与上次触发时刻（1.5s 防抖）。 */
+    private boolean mRefreshing;
+    private long mLastRefreshAt;
+    /** R169：两次手动刷新的最小间隔 —— 同一轮加载会 cancel 上一轮，连按只会互相打断。 */
+    private static final long REFRESH_MIN_GAP = 1500L;
+    /** R169：手动刷新的兜底超时（比 OkHttp 的 30s 长，避免慢源被误判成失败）。 */
+    private static final long REFRESH_TIMEOUT_MS = 45_000L;
+    private final Runnable mRefreshTimeout = this::onRefreshTimeout;
+
+    /** R169（仅 ③）：标题栏网络状态（四态 + 断网呼吸）。 */
+    private NetStatusWatcher mNetWatcher;
+    private ObjectAnimator mNetPulse;
 
     /**
      * 配置加载失败后挂着的「等网络恢复就重载」监听。
@@ -679,6 +697,8 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // 这里用链式 format 覆盖成 HH:mm —— 不去改 Clock 类，它有 4 个调用点
         //（Home/Live/Cast/Video），别处仍然需要走秒。
         mClock = Clock.create(mBinding.clock).format("HH:mm");
+        // R169（仅 ③）：标题栏网络状态指示（有线 / WiFi / 移动 / 无网），随系统回调实时更新。
+        if (BuildConfig.HOME_NET_STATUS) startNetStatus();
         mBinding.progressLayout.showProgress();
         // 电视端只申请通知权限：本端 FileChooser 走自带 FileActivity（useInternal 恒 true），
         // 选文件直接返回真实路径 Uri.fromFile(file)，不存在「拷进缓存导致路径不对」的问题；
@@ -753,6 +773,12 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     protected void initEvent() {
+        // R169：标题栏「刷新首页」。老人遇到首页空白 / 数据源没拉到时能自己救一次。
+        //   bootInteracted 与功能区点击同口径 —— 用户已经动手，就别再被开机直达拽走。
+        mBinding.refresh.setOnClickListener(view -> {
+            bootInteracted = true;
+            forceRefreshHome();
+        });
         // ⛔⛔ R101：设置入口从「功能行」搬到标题栏（与时间并排、紧邻其左）。
         //   为什么搬：① 设置属于「配置类」入口，与「看什么内容」不是同一层，混在功能行里
         //   降低主路径清晰度（HALauncher / ATV Launcher / Projectivy 都放标题区）；
@@ -947,8 +973,85 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     //   现在标题恒为 XML 里的 @string/app_name（activity_home.xml），**代码不再写它**。
     //   随之删除的私方法：getConfig()（唯一调用点就是 setTitle()）。
 
+    /**
+     * R169：强制刷新首页数据源（标题栏「刷新首页」）。
+     *
+     * <p>补的是自动恢复覆盖不到的三类：网络正常但源站挂了、配置只拉了一半、缓存态脏。
+     * 自动重试（{@link #armSourceRetry()}）只管「断网 / 网络恢复」，遇到这三类只会一直退避重试失败。</p>
+     *
+     * <p>三条拒绝分支都是「按了没反应」的解药：</p>
+     * <ul>
+     *   <li>没导入点播源 ⇒ 只指路，不转圈（空转一次注定失败，老人会反复按）；</li>
+     *   <li>正在刷新 ⇒ 只提示，不重复发（{@code BaseConfig#load} 每轮都会 cancel 上一轮）；</li>
+     *   <li>1.5 秒内连按 ⇒ 直接忽略（防抖）。</li>
+     * </ul>
+     *
+     * <p>⛔ 失败不清空已显示的内容、也不撤销自动重试：只换一句提示，其余交给既有链路。</p>
+     */
+    private void forceRefreshHome() {
+        if (mRefreshing) {
+            Notify.show(R.string.home_refresh_doing);
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - mLastRefreshAt < REFRESH_MIN_GAP) return;
+        mLastRefreshAt = now;
+        if (TextUtils.isEmpty(VodConfig.get().getConfig().getUrl())) {
+            Notify.show(R.string.home_refresh_no_source);
+            return;
+        }
+        mRefreshing = true;
+        mBinding.refresh.setText(R.string.home_refresh_doing);
+        // 兜底复位：BaseConfig#load 每轮自增 taskId，被别的轮次 cancel 时回调不会回来，
+        // 只靠回调收尾会让按钮永远停在「刷新中…」。
+        App.post(mRefreshTimeout, REFRESH_TIMEOUT_MS);
+        // 先撤退避定时器：否则「自动那一轮」会把手动这一轮 cancel 掉，两个来源互相打断。
+        cancelConfigAwait();
+        sourceRetryStep = 0;
+        // 顺手把「返回首页补检」的节流时刻推到现在，避免紧接着又发一轮。
+        lastConfigRecheckAt = now;
+        reloadConfig(new Callback() {
+            @Override
+            public void start() {
+            }
+
+            @Override
+            public void success() {
+                finishRefresh(true);
+                getCallback().success();
+            }
+
+            @Override
+            public void error(String msg) {
+                finishRefresh(false);
+                getCallback().error(msg);
+            }
+        });
+    }
+
+    /** R169：兜底复位 —— 只有「加载被 cancel、回调不回来」时才会走到这里。 */
+    private void onRefreshTimeout() {
+        if (!mRefreshing) return;
+        finishRefresh(false);
+    }
+
+    /** R169：手动刷新的收尾 —— 复原按钮文字 + 一句结果提示（成功/失败都由它说清）。 */
+    private void finishRefresh(boolean ok) {
+        mRefreshing = false;
+        App.removeCallbacks(mRefreshTimeout);
+        // 页面已销毁时回调仍可能回来（超时 / 被 cancel 的那一轮），这里必须挡住。
+        if (mBinding == null || isFinishing() || isDestroyed()) return;
+        mBinding.refresh.setText(R.string.home_refresh);
+        Notify.show(ok ? R.string.home_refresh_done : R.string.home_refresh_fail);
+    }
+
     private void initConfig() {
-        VodConfig.get().init().load(getCallback());
+        initConfig(getCallback());
+    }
+
+    /** R169：带回调的加载入口 —— 手动刷新传自己的回调，直播/壁纸的加载与自动重试完全一致。 */
+    private void initConfig(Callback callback) {
+        VodConfig.get().init().load(callback);
         LiveConfig.get().init().load();
         WallConfig.get().init();
     }
@@ -1276,10 +1379,18 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 是纯浪费，还会让 {@code ConfigEvent.COMMON} 反复刷新功能区。进了首页之后再走全量。</p>
      */
     private void reloadConfig() {
+        reloadConfig(getCallback());
+    }
+
+    /**
+     * R169：带回调的版本 —— 手动刷新与自动重试共用同一套分流（门控期只重点播 + 直播，
+     * 内容态全量），差别只在「用谁的回调收尾」。⛔ 不要另写一份加载逻辑。
+     */
+    private void reloadConfig(Callback vodCallback) {
         configAwait = NetAwait.Handle.NONE;
         if (isFinishing() || isDestroyed()) return;
         if (mBinding.progressLayout.isProgress()) {
-            VodConfig.get().init().load(getCallback());
+            VodConfig.get().init().load(vodCallback);
             // R124：门控期也要把直播配置拉回来 —— 直播直达依赖 LiveConfig 就绪，
             //   而 R123 的门控期只重试点播配置 ⇒ 无网开机超过 12 秒后，直播配置永远拿不到，直达必失效。
             //   ⚠ 必须先判「还没就绪」：LiveConfig#load() 没有 isLoaded 守卫，每次调用都会重新下载一遍。
@@ -1288,7 +1399,9 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         }
         // 配置成功后 success() 会 showContent()；失败则 error() 再判一次 —— 有网了就不再挂，
         // 仍是没网才重新挂上，形成「断网就等、通了就试一次」的闭环，不会忙循环。
-        initConfig();
+        // ⛔ R169：这里必须传 vodCallback —— 写成无参 initConfig() 会改走 getCallback()，
+        //   手动刷新的回调永远不回来，按钮会一直停在「刷新中…」。
+        initConfig(vodCallback);
     }
 
     private void cancelConfigAwait() {
@@ -1789,6 +1902,50 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     }
 
     /** 焦点是否正停在第 0 行「功能区」里（含「行视图本身获得焦点」这种情形）。 */
+    /** R169（仅 ③）：挂上网络状态指示（布局里默认 GONE，这里才让它出现）。 */
+    private void startNetStatus() {
+        mBinding.netStatus.setVisibility(View.VISIBLE);
+        applyNetStatus(NetStatusWatcher.read(this));
+        mNetWatcher = new NetStatusWatcher(this, this::applyNetStatus);
+        mNetWatcher.start();
+    }
+
+    /**
+     * R169（仅 ③）：把四态映射到图标与颜色。
+     *
+     * <p>⛔ 判据与 {@code NetAwait#isOnline()} 同口径：有活动网络 + INTERNET 即算「已连接」，
+     * 不看 VALIDATED —— 国内大量电视/盒子完不成系统级联网校验，用它判红会让图标常年飘红，
+     * 老人以为电视坏了（R131 的原话，别再改回去）。</p>
+     */
+    private void applyNetStatus(int state) {
+        if (mBinding == null) return;
+        boolean offline = state == NetStatusWatcher.NONE;
+        mBinding.netStatus.setImageResource(switch (state) {
+            case NetStatusWatcher.ETHERNET -> R.drawable.ic_net_ethernet;
+            case NetStatusWatcher.WIFI -> R.drawable.ic_net_wifi;
+            case NetStatusWatcher.CELLULAR -> R.drawable.ic_net_cellular;
+            default -> R.drawable.ic_net_off;
+        });
+        mBinding.netStatus.setImageTintList(ColorStateList.valueOf(getColor(offline ? R.color.ag_danger : R.color.ag_text)));
+        pulseNetStatus(offline);
+    }
+
+    /** 断网时 2 秒明暗呼吸；一旦连上立刻取消并复原 alpha（不在正常态跑动画，避免分散注意力）。 */
+    private void pulseNetStatus(boolean offline) {
+        if (!offline) {
+            if (mNetPulse != null) mNetPulse.cancel();
+            mBinding.netStatus.setAlpha(1f);
+            return;
+        }
+        if (mNetPulse == null) {
+            mNetPulse = ObjectAnimator.ofFloat(mBinding.netStatus, "alpha", 1f, 0.45f);
+            mNetPulse.setDuration(900);
+            mNetPulse.setRepeatCount(ValueAnimator.INFINITE);
+            mNetPulse.setRepeatMode(ValueAnimator.REVERSE);
+        }
+        if (!mNetPulse.isStarted()) mNetPulse.start();
+    }
+
     private boolean isFocusInFuncRow() {
         if (mFuncRow == null || mBinding == null) return false;
         // R167：判据放宽到「选中行 == 功能区」。原来只看焦点视图是否在该行内：首帧 / 列表重建 /
@@ -2754,6 +2911,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // 从二级页 / 播放页回到首页：退出连按从头计，避免「按了一下又离开、回来再按一下就退」。
         resetBackTaps();
         mClock.start();
+        if (mNetWatcher != null) mNetWatcher.refresh();
         // ⛔ R101 实时性：用户可能刚在系统设置里把「默认桌面」改掉就回来了。
         //   LauncherInfo 的缓存只有 3 秒（够挡住连按返回键的密集调用），这里再强制刷新一次，
         //   保证回到首页这一瞬间「是不是默认桌面」就是新值 —— 否则返回键行为会慢一拍。
@@ -2908,6 +3066,15 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     protected void onDestroy() {
+        // R169：网络回调必须成对注销 —— 否则 Activity 销毁后仍会往死实例投递。
+        if (mNetWatcher != null) {
+            mNetWatcher.release();
+            mNetWatcher = null;
+        }
+        if (mNetPulse != null) {
+            mNetPulse.cancel();
+            mNetPulse = null;
+        }
         // 撤销「等网络就绪再续播」的等待：否则用户已经离开首页（回退时本页用 CLEAR_TOP 被销毁），
         // 网络就绪的回调却把播放页拉起来 —— 表现为「人已在别处，屏幕却被抢走」。
         bootDirectAwait.cancel();

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R169：标题栏网络状态「无网络」。WiFi 弧线 + 斜杠；运行时由 tint 覆盖成 ag_danger 并做呼吸。
+     ⛔ 只有「没有活动网络」时才会用它 —— 有网但没通过系统校验（VALIDATED）仍算已连接。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:pathData="M2.5,9.2 A13.4,13.4 0 0 1 21.5,9.2"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <path
+        android:pathData="M6,12.8 A8.5,8.5 0 0 1 18,12.8"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <path
+        android:fillColor="@color/ag_text"
+        android:pathData="M12,18.6 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+    <path
+        android:pathData="M3.6,3.6 L20.4,20.4"
+        android:strokeColor="@color/ag_text"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+</vector>
