@@ -58,6 +58,28 @@
                 android:textColor="@color/ag_text"
                 android:textSize="@dimen/ag_text_title" />
 
+            <!-- R169：首页数据源强制刷新。数据源加载失败 / 首页空白时老人能自救 ——
+                 全仓没有"时间设置行"，唯一恒显示的就是首页标题区（R99/R100 定案），故落在这里。
+                 视觉全部复用既有令牌：白胶囊（selector_item_round）+ 主色焦点环 + 聚焦主色字；
+                 ⛔ 不新增 style / color / dimen。 -->
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/refresh"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/ag_icon_48"
+                android:layout_marginEnd="@dimen/ag_space_4"
+                android:background="@drawable/selector_item_round"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:minWidth="@dimen/ag_space_16"
+                android:nextFocusDown="@id/recycler"
+                android:paddingStart="@dimen/ag_space_4"
+                android:paddingEnd="@dimen/ag_space_4"
+                android:singleLine="true"
+                android:text="@string/home_refresh"
+                android:textColor="@color/text"
+                android:textSize="@dimen/ag_text_body" />
+
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/clock"
                 android:layout_width="wrap_content"
