@@ -55,6 +55,26 @@ public class VodPlaybackController {
      */
     private boolean started;
 
+    /**
+     * 「尝试代次」（R171）：每开始一次可能失败的尝试就 +1。
+     *
+     * <p><b>谁能改它</b>：{@link #requestDetail()}（详情请求）、{@link #armStartGuard()}（起播请求）、
+     * {@link #selectFlag(Flag, boolean)}（换线路）、{@link #selectQuality(Result)}（换清晰度）、
+     * {@link #playbackStarted()}（首帧成功 —— 它结束了上一次尝试，其后发生的错误属于新故障）。</p>
+     *
+     * <p><b>谁来读</b>：{@code VodFallbackPolicy#advance} 拿它替代原来的 1 秒去抖 ——
+     * 同一代次只推进一格，旧代次的迟到回调丢弃。详见那里的注释。</p>
+     *
+     * <p>⛔ 只增不减，{@link #reset()} 也不清：代次是单调的，任何「清零」都会让
+     * 已推进的记录变成「未来」，从而把后续推进全部挡死。</p>
+     */
+    private int attemptSeq;
+
+    /** 当前尝试代次：见 {@link #attemptSeq}。 */
+    public int attemptSeq() {
+        return attemptSeq;
+    }
+
     public VodPlaybackController(VodPlaybackHost host, VodDataSource dataSource, VodPlaybackState state) {
         this.host = host;
         this.dataSource = dataSource;
@@ -111,6 +131,7 @@ public class VodPlaybackController {
         if (playRequestTime == 0L) return;
         playRequestTime = 0L;
         started = true;
+        attemptSeq++;   // R171：这次尝试成功了；之后若再报错，是「播放中掉流」的新故障，必须能推进
         // 首帧已出，撤销起播看门狗
         cancelStartWatchdog();
         state.clearTriedFlags();
@@ -132,6 +153,7 @@ public class VodPlaybackController {
     public void requestDetail() {
         String key = host.getVodKey();
         String id = host.getVodId();
+        attemptSeq++;   // R171：空详情 / 详情异常都属于「这一次尝试失败」，见 VodFallbackPolicy#advance
         state.setDetailRequest(key, id);
         dataSource.detailContent(key, id);
     }
@@ -230,6 +252,9 @@ public class VodPlaybackController {
 
     private void selectFlag(Flag item, boolean force) {
         if (!state.hasFlags()) return;
+        // R171：换线路 = 新尝试。seamless 里「这条线路没有剧集」会紧接着走 emptyFlag → advance，
+        //   若代次还停在上一次失败上，那一次推进会被去重逻辑挡掉 ⇒ 顺序链停住。
+        attemptSeq++;
         Flag selected = resolveFlag(item);
         if (!force && selected.isSelected()) return;
         preloader.clear();
@@ -273,11 +298,13 @@ public class VodPlaybackController {
     private void armStartGuard() {
         playRequestTime = System.currentTimeMillis();
         started = false;
+        attemptSeq++;   // R171：一次新的起播尝试（requestPlayer 与预加载命中共用）
         armStartWatchdog();
     }
 
     public void selectQuality(Result result) {
         if (!state.hasEpisode()) return;
+        attemptSeq++;   // R171：换清晰度直接起播（不经 armStartGuard），失败也必须能推进
         state.setQuality(result);
         state.setQualityPosition(result.getUrl().getPosition());
         preloader.clear();

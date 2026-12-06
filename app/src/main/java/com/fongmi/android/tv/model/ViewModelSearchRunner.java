@@ -1,10 +1,13 @@
 package com.fongmi.android.tv.model;
 
+import androidx.annotation.NonNull;
+
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.utils.Task;
 import com.google.common.util.concurrent.FluentFuture;
+import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 
@@ -41,10 +44,22 @@ final class ViewModelSearchRunner {
         epoch = new AtomicInteger(0);
     }
 
-    void start(List<Site> sites, Function<Site, Callable<Result>> taskFactory, Consumer<Result> onResult) {
+    /**
+     * 发起一轮跨源搜索。
+     *
+     * @param onResult 单个站源的结果（只在<b>成功且非空</b>时回调，按到达顺序）
+     * @param onDone   <b>本轮到齐</b>的回调：所有站源都到达终态（成功 / 异常 / 30 秒超时）后回调一次；
+     *                 传 null 表示调用方不需要结算信号。R171 新增，见 {@code VodDataSource#searchContent}。
+     */
+    void start(List<Site> sites, Function<Site, Callable<Result>> taskFactory, Consumer<Result> onResult, Runnable onDone) {
         int current = nextEpoch();
         cancelFutures();
-        sites.forEach(site -> execute(taskFactory.apply(site), current, onResult));
+        if (sites.isEmpty()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        AtomicInteger remaining = new AtomicInteger(sites.size());
+        sites.forEach(site -> execute(taskFactory.apply(site), current, onResult, remaining, onDone));
     }
 
     void stop() {
@@ -61,13 +76,35 @@ final class ViewModelSearchRunner {
         futures.clear();
     }
 
-    private void execute(Callable<Result> callable, int current, Consumer<Result> onResult) {
+    /**
+     * 单个站源：<b>无论成败都算一次终态</b>。
+     *
+     * <p>⛔ 旧写法只处理 {@code onSuccess}（{@code Task.callback(onSuccess)} 的 onFailure 传 null），
+     * 于是「请求异常 / 30 秒超时」的站源<b>永远不会回报</b> —— 这正是「必须靠定时器猜搜完没有」的根因。
+     * 现在失败也计入 {@code remaining}：到 0 就是「真的所有人都说过了」。</p>
+     */
+    private void execute(Callable<Result> callable, int current, Consumer<Result> onResult,
+                         AtomicInteger remaining, Runnable onDone) {
         FluentFuture<Result> future = FluentFuture.from(SEARCH_POOL.submit(callable)).withTimeout(Constant.TIMEOUT_SEARCH, TimeUnit.MILLISECONDS, Task.scheduler());
         futures.add(future);
-        future.addCallback(Task.callback(
-                result -> {
-                    if (epoch.get() == current) onResult.accept(result);
-                }
-        ), MoreExecutors.directExecutor());
+        future.addCallback(new FutureCallback<>() {
+            @Override
+            public void onSuccess(Result result) {
+                if (epoch.get() != current) return;
+                if (result != null && onResult != null) onResult.accept(result);
+                finish();
+            }
+
+            @Override
+            public void onFailure(@NonNull Throwable error) {
+                // 取消（换了一轮搜索 / 页面关闭）不算「这轮到齐」：epoch 已变，直接丢掉。
+                if (epoch.get() != current) return;
+                finish();
+            }
+
+            private void finish() {
+                if (remaining.decrementAndGet() == 0 && onDone != null) onDone.run();
+            }
+        }, MoreExecutors.directExecutor());
     }
 }

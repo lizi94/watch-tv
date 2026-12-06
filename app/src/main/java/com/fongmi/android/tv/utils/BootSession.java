@@ -47,13 +47,22 @@ public final class BootSession {
     /**
      * 开机阶段的长度（毫秒）：进程启动落在这之内 ⇒ 这次启动属于「开机阶段」。
      *
-     * <p>5 分钟能覆盖实测最慢的机型（BOOT_COMPLETED 约 80 秒），又不至于把「开机半小时后
-     * 用户自己点图标」误判成开机（那种情况由 {@code CATEGORY_LAUNCHER} 单独排除）。</p>
+     * <p><b>R171：5 分钟 → 15 分钟。</b>5 分钟覆盖不了实测最慢的机型 —— TCL 开机 08:37:42 →
+     * 进程 08:43:01（<b>5 分 19 秒</b>），单超 19 秒就让 {@code inBootPhase()} 判 false，
+     * 开机直达只能靠「10 分钟广播标记」旁路续播，观感是「首页闪一下再跳」。放到 15 分钟
+     * 后这条路径直接命中，不再依赖旁路。
+     *
+     * <p>为什么不干脆用 {@link BootEpoch} 替代：bootCount 在同一次开机内恒定，开机 8 小时后
+     * 仍然相等；拿它当「开机阶段」会让「按主页键回桌面」被当成「开机拉起桌面」而抢屏。
+     * 这里保留<b>有界时间窗</b>，bootCount 只用于校验证据是否跨重启（见 {@link BootEpoch#sameBoot(int)}）。</p>
+     *
+     * <p>15 分钟之外点图标走 {@code CATEGORY_LAUNCHER} 分支，本来就不吃开机判据；
+     * 15 分钟之外按主页键走 WARM_HOME，不抢屏。放宽不会误伤这两条。</p>
      *
      * <p>R137（F3）：BootReceiver 也用它区分「真重启的 QUICKBOOT」（窗内送达，无需标记）
      * 与「待机唤醒式快速开机」（窗外送达 ⇒ 打快速开机标记）。</p>
      */
-    public static final long BOOT_PHASE_MS = 5 * 60 * 1000L;
+    public static final long BOOT_PHASE_MS = 15 * 60 * 1000L;
 
     /**
      * 熄屏多久算「重新开电视」（毫秒）。R134：10 分钟 → 60 秒；R137：60 秒 → 10 秒。
@@ -92,18 +101,24 @@ public final class BootSession {
     public static final long SCREEN_OFF_GRACE_MS = 2000L;
 
     /**
-     * {@code QUICKBOOT_POWERON} 唤醒标记的有效期（毫秒）。R137 新增。
+     * {@code QUICKBOOT_POWERON} 唤醒标记的有效期（毫秒）。R137 新增；R171 90 秒 → 15 分钟。
      *
      * <p><b>为什么需要它（G3 缺口）</b>：部分「快速开机」电视的 QUICKBOOT_POWERON 实为待机唤醒 ——
-     * {@code elapsedRealtime} 未重置（不在开机 5 分钟窗内），若这台机器待机时又不发
+     * {@code elapsedRealtime} 未重置（不在开机窗内），若这台机器待机时又不发
      * {@code SCREEN_OFF} 广播（或进程先死收不到），R134 的唤醒三判据全部落空 ⇒ 直达必失效。
      * BootReceiver 收到 QUICKBOOT 且明显不是真重启时打上本标记，首页把「快速开机唤醒」
-     * 也算进开机会话。标记 90 秒内有效、用掉即清，防残留误判。</p>
+     * 也算进开机会话。用掉即清，防残留误判。</p>
+     *
+     * <p><b>R171</b>：90 秒太短 —— 慢机型从打标到进程起来就可能超过 90 秒（TCL 实测 5 分 19 秒）。
+     * 现在与 {@link #BOOT_PHASE_MS} 对齐到 15 分钟，并额外用 {@link BootEpoch#sameBoot(int)}
+     * 校验「还是同一次开机」，跨重启自动失效。</p>
      */
-    private static final long QUICK_BOOT_FRESH_MS = 90 * 1000L;
+    private static final long QUICK_BOOT_FRESH_MS = 15 * 60 * 1000L;
 
     /** 上次 {@link #markQuickBootWake()} 的时刻（elapsedRealtime）；0 = 无标记。 */
     private static long quickBootAt;
+    /** 打标时的开机序号（{@link BootEpoch#count()}）：用于跨重启校验。 */
+    private static int quickBootCount = -1;
 
     /**
      * 「系统拉起」标记的 key（R137：从 leanback 的 HomeActivity 收口到 main）。
@@ -216,21 +231,30 @@ public final class BootSession {
 
     /**
      * 打「快速开机唤醒」标记（R137，G3 缺口）：BootReceiver 收到 QUICKBOOT_POWERON 且
-     * {@code elapsedRealtime} 已明显不是真重启（超出开机 5 分钟窗）时调用。
+     * {@code elapsedRealtime} 已明显不是真重启（超出开机窗）时调用。
+     *
+     * <p>R171：同时记录打标时的 {@link BootEpoch#count()}，供 {@link #isQuickBootWake()} 做跨重启校验。</p>
      */
     public static void markQuickBootWake() {
         quickBootAt = SystemClock.elapsedRealtime();
-        Log.i(TAG, "quick boot wake marked");
+        quickBootCount = BootEpoch.count();
+        Log.i(TAG, "quick boot wake marked, bootCount=" + quickBootCount);
     }
 
     /**
-     * 「快速开机唤醒」标记是否仍有效（90 秒内）。
+     * 「快速开机唤醒」标记是否仍有效（R171：15 分钟内且仍是同一次开机）。
      *
      * <p>⛔ 与 {@link #isWakeSession()} 并列：首页判定开机会话时两者任一成立即可。
      * 标记由 {@link #consumeWake()} 一并清掉，防残留误判。</p>
+     *
+     * <p>R171：有效期 90 秒 → 15 分钟（与 {@link #BOOT_PHASE_MS} 对齐），并加
+     * {@link BootEpoch#sameBoot(int)} —— 真重启后 bootCount 变化，旧标记自动失效，
+     * 不需要「90 秒」这个二级时间猜测。</p>
      */
     public static boolean isQuickBootWake() {
-        return quickBootAt > 0 && SystemClock.elapsedRealtime() - quickBootAt <= QUICK_BOOT_FRESH_MS;
+        return quickBootAt > 0
+                && SystemClock.elapsedRealtime() - quickBootAt <= QUICK_BOOT_FRESH_MS
+                && BootEpoch.sameBoot(quickBootCount);
     }
 
     /** 首页回到前台：记墙钟时刻（用来判断熄屏那一刻首页是否在前台）。 */
@@ -285,6 +309,7 @@ public final class BootSession {
         homeVisibleAt = 0L;
         homeHiddenAt = 0L;
         quickBootAt = 0L;
+        quickBootCount = -1;
         // R134：持久化快照一起清 —— 否则同一亮屏期内进程被杀又被拉起（崩溃重启等），
         // 恢复出来的旧快照会把普通启动误判成唤醒。
         prefs().edit().remove(KEY_SCREEN_OFF).remove(KEY_SCREEN_ON).remove(KEY_WITH_HOME).apply();

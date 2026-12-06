@@ -1649,18 +1649,8 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         bootDirectFired = false;
     }
 
-    /**
-     * 唤醒会话：把直达状态清零并重新判定一次（R124）。
-     *
-     * <p>一次唤醒只跳一次：{@code bootDirectFired} 也要清零，否则上次开机已经跳过就再也不会跳。</p>
-     */
-    private void rearmBootDirect() {
-        clearBootDirect();
-        bootDirectDone = false;
-        mBootSession = true;
-        // 电视刚亮，用户还没按任何键（clearBootDirect 已把 bootInteracted 重置）。
-        checkBootDirect(false);
-    }
+    // R171：删除 rearmBootDirect() —— R156 删掉标准版的「唤醒会话重判」后它已零调用，
+    // 方法体里的 mBootSession=true 也随之消失。标准版是「手动打开」形态，不做唤醒拉起。
 
     /**
      * 是否属于「用户主动打开软件」这类普通启动。

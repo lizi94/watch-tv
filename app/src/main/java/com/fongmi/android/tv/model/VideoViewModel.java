@@ -6,6 +6,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.exception.ExtractException;
 import com.fongmi.android.tv.playback.PlaybackResult;
 import com.fongmi.android.tv.playback.vod.VodDataSource;
@@ -14,6 +15,8 @@ import com.fongmi.android.tv.playback.vod.VodPlayRequest;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
 import com.fongmi.android.tv.playback.vod.VodPlaybackState;
+
+import java.util.List;
 
 public class VideoViewModel extends SiteViewModel implements VodDataSource {
 
@@ -55,6 +58,19 @@ public class VideoViewModel extends SiteViewModel implements VodDataSource {
                 () -> new VodDetailResult(key, id, SiteApi.detailContent(key, id)),
                 detail::postValue,
                 error -> detail.postValue(new VodDetailResult(key, id, handleError(error))));
+    }
+
+    /**
+     * 跨源搜索 + 到齐信号（R171）。
+     *
+     * <p>搜索结果仍走 {@code search} LiveData（详情页的观察者逐条交给回退链）；
+     * {@code onDone} 由 {@link SiteViewModel} 抛到主线程后直达回退链的结算入口。
+     * ⛔ 不要在这里再包一层 postValue —— LiveData 的 postValue 会<b>合并</b>未派发的值，
+     * 结算信号若与某条结果同批派发就可能被覆盖掉。</p>
+     */
+    @Override
+    public void searchContent(List<Site> sites, String keyword, boolean quick, Runnable onDone) {
+        super.searchContent(sites, keyword, quick, onDone);
     }
 
     @Override

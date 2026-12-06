@@ -1,7 +1,5 @@
 package com.fongmi.android.tv.playback.vod;
 
-import android.os.SystemClock;
-
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.config.VodConfig;
@@ -42,10 +40,19 @@ class VodFallbackPolicy {
     private final VodPlaybackHost host;
     private final VodDataSource dataSource;
 
-    /** 同一次故障的去抖窗口（R129）：多个失败回调在此窗口内只推进一格。 */
-    private static final long ADVANCE_DEBOUNCE_MS = 1000L;
-    /** 上一次实际推进的时刻（elapsedRealtime；0 = 从未推进，首次直接放行）。 */
-    private long lastAdvanceAt;
+    /**
+     * 同一个「起播尝试」只允许推进一格（R171 取代了原来的 1 秒去抖）。
+     *
+     * <p><b>为什么不再用时间</b>：旧的 {@code ADVANCE_DEBOUNCE_MS = 1000} 是拿时间猜「这是不是同一个故障」
+     * —— 慢回调 1.1 秒后到就被当成新故障，多推进一格（可能跳过一条本来能播的线路）；
+     * 而两个真故障间隔不足 1 秒又会被吞掉。</p>
+     *
+     * <p><b>事实判据</b>：{@link VodPlaybackController#attemptSeq()} —— 每发出一次详情请求 / 起播请求 /
+     * 换线路 / 换清晰度就 +1，首帧成功也算一次（其后才发生的错误属于新故障）。同一次尝试内的多个
+     * 失败回调（播放器 onError、看门狗超时）必然拿到<b>同一个代次</b>，因此只推进一次；
+     * 新尝试的代次更大，正常推进。旧代次的迟到回调（{@code seq <} 已推进的代次）直接丢弃。</p>
+     */
+    private int lastAdvancedSeq = -1;
 
     VodFallbackPolicy(VodPlaybackController controller, VodPlaybackState state, VodPlaybackHost host, VodDataSource dataSource) {
         this.controller = controller;
@@ -75,21 +82,27 @@ class VodFallbackPolicy {
     }
 
     /**
-     * 跨源搜索的结算窗口。
+     * 跨源搜索的<b>兜底</b>结算窗口（R171 起不再是主判据）。
      *
-     * <p>搜索是「每个站源各回调一次」，没有一个「全部完成」的信号（多数站源靠超时结束，
-     * 最长 {@code TIMEOUT_SEARCH} = 30 秒）。所以另开一个较短的定时器兜底：
-     * 到点若一个候选都没攒到，才判定「真的没有同一部片」并向用户报错。
-     * 有候选时<b>不等</b>这个定时器 —— 第一个非空结果到达就立即换源。</p>
+     * <p><b>现在谁在结算</b>：完成计数 —— {@link VodDataSource#searchContent} 的 {@code onDone}
+     * 在「所有站源都到达终态」时回调，那一刻才结算。于是「全部源 2 秒就失败」2 秒就报错，
+     * 「慢源 18 秒才回」也不会在 15 秒先误报一次（旧实现 {@code SEARCH_SETTLE_MS = 15s} 的两头毛病）。</p>
+     *
+     * <p>这个 20 秒只防「结算信号没来」这种异常（runner 线程池被系统掐死等）：
+     * 取 20 秒是为了仍早于单源 30 秒超时，避免异常时让老人干等半分钟。<b>正常情况下它永远不触发。</b></p>
      */
-    private static final long SEARCH_SETTLE_MS = 15000L;
+    private static final long SEARCH_BACKSTOP_MS = 20000L;
 
     /** 本轮搜索是否已经换过源（一次搜索只换一次，其余结果只入候选池）。 */
     private boolean searchConsumed;
+    /** 本轮搜索是否已经结算（完成计数 / 兜底定时器 / 首次换源 —— 三者只能生效一个）。 */
+    private boolean searchSettled;
+    /** 搜索轮次：旧一轮迟到的结算回调必须失效，否则会把新一轮提前结算掉。 */
+    private int searchRound;
     /** 本轮搜索是不是用户<b>手动</b>点「换源」发起的：手动意图必须放行，见 {@link #onSearchResult}。 */
     private boolean manualSearch;
-    /** 搜索结算任务：见 {@link #SEARCH_SETTLE_MS}。 */
-    private final Runnable searchSettle = this::settleSearch;
+    /** 兜底结算任务：见 {@link #SEARCH_BACKSTOP_MS}。 */
+    private final Runnable searchBackstop = () -> settleSearch("兜底超时");
 
     /**
      * 手动换源（双端「换源」按钮 / 错误页「重试」）：清空本轮记录重新找一遍。
@@ -123,20 +136,34 @@ class VodFallbackPolicy {
     private void search(String keyword, boolean manual) {
         manualSearch = manual;
         searchConsumed = false;
+        searchSettled = false;
+        int round = ++searchRound;
         state.setSearchKeyword(keyword);
-        // ⚠ 先撤上一轮残留的结算再排新的：顺序链会连着搜好几次，
+        // ⚠ 先撤上一轮残留的兜底再排新的：顺序链会连着搜好几次，
         // 定时器叠加会让上一轮的结算在本轮中途到点，凭空多换一次源。
-        App.removeCallbacks(searchSettle);
-        App.post(searchSettle, SEARCH_SETTLE_MS);
+        App.removeCallbacks(searchBackstop);
+        App.post(searchBackstop, SEARCH_BACKSTOP_MS);
         // ⚠ quick 必须是 false：SearchTask 里 `if (quick && !site.isQuickSearch()) return Result.empty()`，
         // 只有配了 quickSearch=1 的站源才真的去搜，其余一律空结果 ——
         // 那就是「明明有片却一直提示找不到」。搜索页（CollectActivity）用的也是 false。
-        dataSource.searchContent(getSearchableSites(), keyword, false);
+        dataSource.searchContent(getSearchableSites(), keyword, false, () -> onSearchDone(round));
     }
 
-    /** 页面销毁 / 会话重置时撤掉结算定时器，避免在死掉的 Activity 上弹提示。 */
+    /**
+     * 本轮搜索<b>到齐</b>：所有站源都到达终态（成功 / 异常 / 30 秒超时）。R171 新增。
+     *
+     * <p>这是「搜完了」的唯一事实来源 —— 不再靠定时器猜。旧的「一个候选都没攒到」判定
+     * 因此可以提前到「所有人都说过话」的那一刻：全部源 2 秒失败就是 2 秒报错。</p>
+     */
+    private void onSearchDone(int round) {
+        if (round != searchRound) return;   // 上一轮迟到的结算：本轮仍在进行，不能替它下结论
+        settleSearch("到齐");
+    }
+
+    /** 页面销毁 / 会话重置时撤掉兜底定时器并让本轮结算失效，避免在死掉的 Activity 上弹提示。 */
     void cancelSearch() {
-        App.removeCallbacks(searchSettle);
+        App.removeCallbacks(searchBackstop);
+        searchRound++;
         manualSearch = false;
     }
 
@@ -162,18 +189,29 @@ class VodFallbackPolicy {
         if (controller.isPlayPending()) return;
         if (searchConsumed) return;    // 本轮搜索已经换过一次源了
         searchConsumed = true;
+        searchSettled = true;          // 换了源 = 本轮已结算，后续结果只入池
+        App.removeCallbacks(searchBackstop);
         nextSource();
     }
 
-    /** 结算：一个候选都没攒到才报错。手动换源只提示，绝不停掉正在播的画面。 */
-    private void settleSearch() {
+    /**
+     * 结算：一个候选都没攒到才报错。手动换源只提示，绝不停掉正在播的画面。
+     *
+     * <p>三个入口共用本方法，靠 {@link #searchSettled} 保证只生效一次：
+     * 完成计数（{@code onDone}）、20 秒兜底、首个候选到达就换源（换源等价于本轮已结算）。</p>
+     *
+     * @param reason 仅用于日志，便于真机上分辨这次结算到底是谁触发的
+     */
+    private void settleSearch(String reason) {
+        if (searchSettled) return;
         if (host.isHostFinishing()) return;
         boolean manual = manualSearch;
         if (!manual && controller.hasPlaybackStarted()) return;
         if (controller.isPlayPending()) return;
-        if (searchConsumed) return;
+        searchSettled = true;
         searchConsumed = true;
         manualSearch = false;
+        App.removeCallbacks(searchBackstop);
         if (state.hasSources()) {
             nextSource();
             return;
@@ -193,12 +231,12 @@ class VodFallbackPolicy {
     private void advance(String msg) {
         // 页面已经关了就别再折腾：此时换线/换源/弹提示都是在死掉的 Activity 上操作。
         if (host.isHostFinishing()) return;
-        // R129：**同一次故障只推进一格**。播放器 onError、看门狗超时、宿主状态变化都会走
-        //   playbackError → advance；没有去抖就是「一次故障连跳好几条线路」，
-        //   用户看到的是「在自动换、但像跳过一样，根本没有挨个尝试」。
-        long now = SystemClock.elapsedRealtime();
-        if (lastAdvanceAt != 0L && now - lastAdvanceAt < ADVANCE_DEBOUNCE_MS) return;
-        lastAdvanceAt = now;
+        // R171：**同一次起播尝试只推进一格** —— 判据是「尝试代次」而不是时间。
+        //   同一代次内的多个失败回调（播放器 onError + 看门狗超时）只推进一次；
+        //   比已推进代次更旧的迟到回调直接丢弃（换线/换源后旧请求的错误常会晚到）。
+        int seq = controller.attemptSeq();
+        if (seq <= lastAdvancedSeq) return;
+        lastAdvancedSeq = seq;
         if (!Setting.isAutoFallback() && !host.getSite().isIndex()) {
             // msg 为空 = 这个源压根没有可播的东西（详情空 / 没有线路），不是超时也不是网络问题，
             // 提示「连接超时」会把老人往错误的方向上引，所以要分开说。
@@ -250,7 +288,7 @@ class VodFallbackPolicy {
             // ⛔ 这里原来是「静默 return」：候选池里全是已试过的源时（自动链换过一圈之后），
             // 手动换源会一路走到这里然后什么都不做 —— 按钮看起来就是坏的。
             // 改成再搜一轮：本轮搜索结果按 failedIds 过滤，若真一个新源都没有，
-            // 15 秒后的结算会给出明确提示（手动=弹提示，自动=展示错误并停）。
+            // 结算（所有站源到齐 / 20 秒兜底）会给出明确提示（手动=弹提示，自动=展示错误并停）。
             search(host.getVodName(), manualSearch);
             return;
         }
