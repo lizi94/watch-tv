@@ -76,15 +76,16 @@ public class HomeGuardService extends AccessibilityService {
     private static final long GRACE_MS = 3 * 60 * 1000L;
 
     /**
-     * 「这次 HomeActivity 被打开，是我们自己拉起来的」判定窗口（毫秒）。
+     * 「这次 HomeActivity 被打开，是我们自己拉起来的」判定<b>兜底</b>窗口（毫秒）。
      *
-     * <p><b>为什么必须有</b>（2026-10-30 自查发现的死循环）：守护把界面拉回前台后，
-     * {@code HomeActivity#onNewIntent} 会调用 {@link #onUserOpened()} 清计数 —— 于是老人
-     * 「按两下主页键」这个动作永远凑不满 2 次：第一下被拉回并清零，第二下又从 1 开始，
-     * 结果就是<b>桌面永远进不去</b>，正好把「要用系统自带应用」的路堵死。
-     * 所以「自己拉的」不能算「用户主动打开」，计数必须保留。</p>
+     * <p><b>R171 起主判据换成 Intent 标记</b>：{@code BootLauncher} 拉起时一定会带
+     * {@code EXTRA_GUARD_PULL} / {@code EXTRA_BOOT_LAUNCH}，首页把「本次是不是被拉的」直接传进来
+     * （见 {@link #onUserOpened(boolean)}）—— 不再靠时间猜。</p>
+     *
+     * <p>这个 5 秒只兜「标记丢了」的路径（例如系统重建 Activity 时没有原始 Intent 的极端情况）：
+     * 它<b>只会多保留连按计数</b>，最坏结果是「用户主动进来时放行期没被清掉」，30 秒内自愈。</p>
      */
-    private static final long SELF_PULL_WINDOW_MS = 5_000L;
+    private static final long SELF_PULL_FALLBACK_MS = 5_000L;
 
     // ---- 以下五个是「跨重建」的状态，必须是静态的 ----------------------------------
     // 无障碍服务可能被系统销毁后重建（内存压力、用户切换无障碍开关），实例字段会丢，
@@ -131,17 +132,23 @@ public class HomeGuardService extends AccessibilityService {
      * 也会走 onResume，会把刚置位的抑制状态提前解掉。</p>
      *
      * <p><b>为什么要区分「谁打开的」</b>：这两处也会被我们自己 {@code startActivity} 触发
-     * （拉回前台）。若不分青红皂白地清零，用户「连按两下主页键去用桌面」永远凑不满两次，
-     * 详见 {@link #SELF_PULL_WINDOW_MS} 的注释。</p>
+     * （拉回前台）。若不分青红皂白地清零，用户「连按两下主页键去用桌面」永远凑不满两次 ——
+     * 第一下被拉回并清零，第二下又从 1 开始，<b>桌面永远进不去</b>。</p>
+     *
+     * @param selfPull 本次打开是否为「别人拉起来的」（首页读 Intent 的 {@code EXTRA_GUARD_PULL} /
+     *                 {@code EXTRA_BOOT_LAUNCH}）。R171 之前这里靠 5 秒时间窗猜，慢机型
+     *                 {@code startActivity → initView} 超过 5 秒就会被误判成用户主动打开。
      */
-    public static void onUserOpened() {
-        if (SystemClock.elapsedRealtime() - lastPullAt < SELF_PULL_WINDOW_MS) return; // 自己拉的，保留计数
+    public static void onUserOpened(boolean selfPull) {
+        if (selfPull) return;   // 自己拉的，保留连按计数
+        // 兜底：Intent 标记缺失时退回时间窗（只会多保留一次计数，不会多清零）
+        if (SystemClock.elapsedRealtime() - lastPullAt < SELF_PULL_FALLBACK_MS) return;
         graceUntil = 0L;
         lastDesktopAt = 0L;
         desktopHits = 0;
     }
 
-    /** 记一笔「这次是守护自己把界面拉到前台的」，供 {@link #onUserOpened()} 区分来源。 */
+    /** 记一笔「这次是守护自己把界面拉到前台的」—— 仅作 Intent 标记缺失时的兜底，见 {@link #SELF_PULL_FALLBACK_MS}。 */
     private static void markSelfPull() {
         lastPullAt = SystemClock.elapsedRealtime();
     }

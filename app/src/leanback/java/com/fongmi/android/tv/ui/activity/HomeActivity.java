@@ -394,21 +394,21 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     /** R124：直达只跳一次（直播配置一次开机里会被解析两次 ⇒ 旧实现会跳两次）。 */
     private boolean bootDirectFired;
 
-    /** R124：本次页面创建时刻（elapsedRealtime），用于「系统重复投递 HOME」的窄窗口判定。 */
-    private long mCreatedAt;
-
     /**
-     * R124：「系统重复投递 HOME 意图」的保护窗口（毫秒）。
+     * R171：这里原本还有一个 {@code REPEAT_HOME_WINDOW_MS = 10 秒}（「页面刚创建 10 秒内 + 还没按键
+     * + 还有待跳的直达」才当成系统重复投递 HOME）。已删除 —— 10 秒纯属时机猜测：
      *
-     * <p><b>为什么需要这个窗口</b>：默认桌面形态下，系统开机投递的 HOME 意图与用户按主页键
-     * 投递的 HOME 意图<b>完全一样</b>，无法从 intent 区分。唯一的差别是时机：系统那一次发生在
-     * 开机后的几秒内，用户那一次发生在他主动操作时。</p>
+     * <ul>
+     *   <li>慢 ROM 开机 resolve 桌面可能超过 10 秒 ⇒ 系统的重复投递被当成用户按主页键，
+     *       把进行中的续播清掉（「开机直达莫名不触发」）；</li>
+     *   <li>反过来，开机 10 秒后用户真按了主页键，可能被当成重复投递 ⇒ 回桌面后又弹进详情页。</li>
+     * </ul>
      *
-     * <p>所以只有「页面刚创建不久 + 用户还没操作 + 还有待跳的直达」时才把新的 HOME 意图
-     * 当成「系统重复投递」而不清掉进行中的续播。窗口取 10 秒 —— 足够覆盖 ROM 的重复 resolve，
-     * 又足够窄，不至于把用户开机后按主页键误判成重复投递。</p>
+     * <p>现在只用事实三元组：{@code mBootSession && 还有待跳目标 && !bootInteracted} ——
+     * 「系统重复投递」与「用户按键」的真实差别是<b>有没有用户输入</b>，而 {@code bootInteracted}
+     * 现在由 {@link #dispatchKeyEvent} 对任何 ACTION_DOWN 置位（此前只有点功能键 / 设置才置位，
+     * 方向键、返回键、主页键都不置位，这才是缺口的根源）。</p>
      */
-    private static final long REPEAT_HOME_WINDOW_MS = 10_000L;
 
     /**
      * 开机阶段窗口（R124 已迁到 {@link BootSession}）：原值是「{@code elapsedRealtime} < 90 秒」，
@@ -618,6 +618,21 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         return mBinding = ActivityHomeBinding.inflate(getLayoutInflater());
     }
 
+    /**
+     * 本次打开是不是「别人把我们拉起来的」而不是用户自己点开的。R171 新增。
+     *
+     * <p>两条拉起链路各打一个标记（见 {@code BootLauncher}）：守护拉回 {@code EXTRA_GUARD_PULL}、
+     * 开机拉起 {@code EXTRA_BOOT_LAUNCH}。<b>两者都不能算「用户主动打开」</b> ——
+     * 用户主动打开只有图标 / 遥控器快捷键，它们不带任何 extra。</p>
+     *
+     * <p>⛔ 不要只认 {@code EXTRA_GUARD_PULL}：开机语境下的拉回走的是 {@code forBoot}
+     * （{@code EXTRA_BOOT_LAUNCH}），漏掉它会让「开机时连按主页键去桌面」在慢机型上仍然凑不满两次。</p>
+     */
+    private boolean isPulledOpen(Intent intent) {
+        return intent != null && (intent.getBooleanExtra(EXTRA_GUARD_PULL, false)
+                || intent.getBooleanExtra(EXTRA_BOOT_LAUNCH, false));
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -631,18 +646,20 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // R124：开机会话期间系统可能重复投递 HOME 意图（部分 ROM 开机时会多次 resolve 桌面）。
         //   那不是「用户按了主页键」：不能因此把场景降成 WARM_HOME，更不能把进行中的续播清掉。
         //   ⚠ 默认桌面形态下「系统开机投递的 HOME」与「用户按主页键投递的 HOME」在 intent 上完全一样，
-        //   只能靠时机与状态区分：① 页面刚创建 10 秒内；② 用户还没按过任何键；③ 还有待跳的直达
-        //   且还没跳过。三条同时成立才当作「系统重复投递」，否则按「用户按主页键」处理（取消续播）。
+        //   只能靠状态区分（R171 起不再看时机）：① 本次是开机会话；② 还有待跳的直达且还没跳过；
+        //   ③ 用户还没按过任何键。三条同时成立才当作「系统重复投递」，否则按「用户按主页键」处理（取消续播）。
         // R153：`!EXTRA_GUARD_PULL` 是**防御性**判断 —— 守护拉起用的是显式 Intent（无 HOME
         //   category），isHomeIntent 本来就返回 false。留着是防止将来有人把 forGuard 改成带
         //   HOME 的意图时，把「守护拉回」误判成「系统重复投递 HOME」从而跳过 classifyLaunch。
+        // R171：判据只剩事实三元组（开机会话 + 还有待跳的直达 + 用户没按过任何键）。
+        //   ⛔ 不要再加回时间窗：系统重复投递与用户按键的差别不是「第几秒」，而是「有没有输入」；
+        //   bootInteracted 现在由 dispatchKeyEvent 对任何 ACTION_DOWN 置位。
         boolean repeatHome = isHomeIntent(intent)
                 && mBootSession
                 && !intent.getBooleanExtra(EXTRA_GUARD_PULL, false)
                 && !bootInteracted
                 && !bootDirectFired
-                && mBootTarget != BootTarget.NONE
-                && SystemClock.elapsedRealtime() - mCreatedAt < REPEAT_HOME_WINDOW_MS;
+                && mBootTarget != BootTarget.NONE;
         // ⛔ R123：热启动也要重新定性 —— 同一个实例可能先被图标拉起（COLD_*），
         //   之后又被「主页键」投递（WARM_HOME）⇒ 不更新就会拿上一次的场景去判续播。
         if (!repeatHome) classifyLaunch(intent, true, false);
@@ -652,7 +669,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // 2026-10-30（R103）：用户主动回来了 ⇒ 恢复守护接管，清掉「连按主页键」的放行期。
         // 这段安全的前提：放行期内守护自己不会拉起本页面，所以能走到这里的 onNewIntent
         // 只可能来自图标 / 遥控器快捷键 / 用户主动点击。
-        HomeGuardService.onUserOpened();
+        HomeGuardService.onUserOpened(isPulledOpen(intent));
         // 回退标记必须在这里消费掉：实例复用不会走 checkBootDirect，留着的标记会污染下一次真正冷启动。
         boolean backHome = consumeBackHome() || intent.getBooleanExtra(EXTRA_BACK_HOME, false);
         consumeInternalRecreate();
@@ -692,7 +709,9 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         Setting.putUserExited(false);
         // 2026-10-30（R103）：同理，用户主动打开本软件也应当解除「连按主页键」的放行期 ——
         // 冷启动走到这里就是「我要用软件」的明确信号，守护应当立刻恢复接管。
-        HomeGuardService.onUserOpened();
+        // R171：冷启动同样要区分「用户点的」与「别人拉的」—— 守护冷启动拉回时若在这里清零，
+        //   老人「连按两下主页键」永远凑不满（第一下清零、第二下又从 1 开始）。
+        HomeGuardService.onUserOpened(isPulledOpen(getIntent()));
         // 2026-11-04（R105）：首页时钟只到分。Clock.create(TextView) 内部写死 HH:mm:ss，
         // 这里用链式 format 覆盖成 HH:mm —— 不去改 Clock 类，它有 4 个调用点
         //（Home/Live/Cast/Video），别处仍然需要走秒。
@@ -764,8 +783,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // 现在「数据源没就绪」时首页会保持启动画面继续等，showContent() 可能很晚才被调用；
         // 而续播应当从进入首页那一刻就开始并行等（先等网络、再等数据源），不能拖到那时才起步。
         checkBootDirect(false);
-        // R124：记下页面创建时刻（重复 HOME 的窄窗口判定 + 门控宽限起算点都要用）。
-        mCreatedAt = SystemClock.elapsedRealtime();
         // R124：门控宽限从「页面创建」起算，而不是从第一次裁决起算 ——
         //   否则慢机型上老人要等 20~32 秒（配置加载慢 + 12 秒宽限叠加）。
         gateDeadline = SystemClock.elapsedRealtime() + GATE_GRACE_MS;
@@ -2878,6 +2895,11 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // R171：**任何按键按下**都说明「用户已经在操作了」⇒ 放弃开机直达抢屏。
+        //   此前只有点功能键 / 设置按钮才置位，方向键 / 返回键 / 主页键都不置位 ——
+        //   那正是「系统重复投递 HOME 只能靠 10 秒时间窗去猜」的根源（已删窗口，见 repeatHome 处注释）。
+        //   ⚠ 放在菜单键分支之前：菜单键虽然被吞掉，但它同样是用户的真实输入。
+        if (KeyUtil.isActionDown(event)) bootInteracted = true;
         // 2026-10-17：菜单键 = 打开「筛选」弹窗（复刻手机端首页的筛选能力）。
         // · 只在当前是**真实分类**且该分类带 filters 时才弹；推荐页 / 无 filters 的分类只提示一句。
         // · KeyUtil.isMenuKey 判的是 ACTION_UP ⇒ 长按不会连发。

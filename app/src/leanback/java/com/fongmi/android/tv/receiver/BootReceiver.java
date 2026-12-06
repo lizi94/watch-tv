@@ -45,10 +45,12 @@ public class BootReceiver extends BroadcastReceiver {
      * 解锁后拉起只在这个时间窗内生效（毫秒）。
      *
      * <p>USER_UNLOCKED 不只在开机时发：切换用户、重装、某些固件刷新用户状态都会再发一次。
-     * 若不加窗口限制，用户半夜正在看别的应用时会突然被拉进本软件。5 分钟内属于「开机期」，
-     * 超过就当普通运行期，交给 {@code HomeGuardService} 的桌面守护处理。</p>
+     * 若不加窗口限制，用户半夜正在看别的应用时会突然被拉进本软件。</p>
+     *
+     * <p><b>R171 已删除本常量</b>：判据改用 {@link BootSession#inBootPhase()}（进程启动 ≤15 分钟）——
+     * 它问的是同一个问题「这个进程是不是开机后不久起的」，但不受进程启动延迟影响；
+     * 切用户/重装发生在开机很久之后，{@code inBootPhase()} 天然为 false。</p>
      */
-    private static final long UNLOCK_WINDOW_MS = 5 * 60 * 1000L;
     /**
      * 首次尝试之后的补偿重试时间表（毫秒，累进延迟）。
      *
@@ -87,7 +89,7 @@ public class BootReceiver extends BroadcastReceiver {
         //   USER_UNLOCKED 只在开机时间窗内才算（窗外是切用户 / 重装，不是开机）。
         //   ⚠ 必须放在各分支早退之前 —— lockedBoot / userUnlocked 分支都会提前 return。
         if (lockedBoot || isBootAction(action)
-                || (userUnlocked && SystemClock.elapsedRealtime() <= UNLOCK_WINDOW_MS)) {
+                || (userUnlocked && BootSession.inBootPhase())) {
             BootSession.markBootIntent();
             // R150：开机是「守护最可能静默失效」的时刻 —— 无障碍绑定依赖进程存在，开机早期
             //   进程还没起来时绑失败，系统之后不再重试（TCL 实测：设置值全对、app=null）。
@@ -107,8 +109,8 @@ public class BootReceiver extends BroadcastReceiver {
             return;
         }
         if (userUnlocked) {
-            // 只在开机时间窗内响应，避免运行期切用户时把用户从别的应用里拽走
-            if (SystemClock.elapsedRealtime() > UNLOCK_WINDOW_MS) return;
+            // 只在开机阶段内响应，避免运行期切用户时把用户从别的应用里拽走
+            if (!BootSession.inBootPhase()) return;
             BootLauncher.forBoot(context, "USER_UNLOCKED");
             return;
         }
@@ -148,7 +150,15 @@ public class BootReceiver extends BroadcastReceiver {
     }
 
     /**
-     * 挂下一次补偿重试。
+     * 挂下一次补偿重试 —— 但<b>界面已经起来就不再排</b>（R171）。
+     *
+     * <p><b>旧问题</b>：本方法无条件按表排下一次，即使上一次已经成功把界面拉起，
+     * 后面 6 次仍然会依次唤醒设备、唤醒进程、空跑一遍（{@code forBoot} 内部的「界面已在前台就跳过」
+     * 只是在最后一步拦住 startActivity，耗电与唤醒已经发生）。TCL 这类机型上一次开机要排到
+     * 7 分半，等于多唤醒 6 次。</p>
+     *
+     * <p><b>事实判据</b>：{@link App#activity()} 非空 = 界面已经在（不管前台后台），
+     * 补偿重试的目的（「让界面起来」）已经达成，整条链结束。</p>
      *
      * <p>用 {@link AlarmManager#setAndAllowWhileIdle} 而不是 {@code setExactAndAllowWhileIdle}：
      * 后者在 Android 12+ 需要 {@code SCHEDULE_EXACT_ALARM} 运行时权限，普通侧载应用拿不到会直接抛
@@ -157,6 +167,12 @@ public class BootReceiver extends BroadcastReceiver {
     private void scheduleNext(Context context, int step) {
         if (step >= RETRY_DELAYS.length) {
             Log.i(TAG, "补偿重试结束，共尝试 " + (step + 1) + " 次");
+            return;
+        }
+        if (hasVisibleUi()) {
+            // R171：界面已起 ⇒ 目的达成，不再排后续（最坏只是少一次「用户自己关掉后再拉起」的机会，
+            //   那本来就不该由开机补偿重试负责）。
+            Log.i(TAG, "界面已起，结束补偿重试（step=" + step + "）");
             return;
         }
         try {
@@ -170,6 +186,15 @@ public class BootReceiver extends BroadcastReceiver {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + RETRY_DELAYS[step], pi);
         } catch (Throwable t) {
             Log.w(TAG, "挂重试失败 step=" + step, t);
+        }
+    }
+
+    /** 本软件是否已有可见界面（App 在 Activity 生命周期回调里维护当前 Activity）。 */
+    private boolean hasVisibleUi() {
+        try {
+            return App.activity() != null;
+        } catch (Throwable t) {
+            return false;
         }
     }
 

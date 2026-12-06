@@ -4,6 +4,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
@@ -89,7 +90,19 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void searchContent(List<Site> sites, String keyword, boolean quick) {
-        searches.start(sites, site -> SearchTask.create(site, keyword, quick), search::postValue);
+        searchContent(sites, keyword, quick, null);
+    }
+
+    /**
+     * 跨源搜索 + <b>本轮到齐</b>回调（R171）。
+     *
+     * <p>{@code onDone} 在「所有站源都到达终态」后回调一次，由 {@code App.post} 抛到主线程 ——
+     * 调用方（详情页回退链）会直接改界面。旧调用方不需要结算信号，传 null 即可。</p>
+     */
+    public void searchContent(List<Site> sites, String keyword, boolean quick, Runnable onDone) {
+        // ⚠ 结算回调来自搜索线程池（directExecutor 直投）—— 必须抛回主线程，调用方会直接改界面。
+        searches.start(sites, site -> SearchTask.create(site, keyword, quick), search::postValue,
+                onDone == null ? null : () -> App.post(onDone));
     }
 
     private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable) {

@@ -29,7 +29,6 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.activity.HomeActivity;
 import com.fongmi.android.tv.ui.custom.CustomWallView;
 import com.fongmi.android.tv.utils.KeyUtil;
-import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.SoundFx;
 import com.fongmi.android.tv.utils.Util;
 
@@ -39,8 +38,6 @@ import org.greenrobot.eventbus.ThreadMode;
 
 public abstract class BaseActivity extends AppCompatActivity {
 
-    /** 双击退出的判定间隔（毫秒）。 */
-    private static final long EXIT_INTERVAL = 2000L;
     /**
      * 全局适配的设计宽度（dp）。按宽度等比：density = 实时屏幕宽px ÷ 1920。
      * 16:9 的 4K/1080p 屏幕上 UI 占屏比例恒定；不再使用 AndroidAutoSize 的
@@ -319,8 +316,10 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     protected void onBackInvoked() {
+        // R171：删掉旧的「2 秒双击退出」—— 唯一 backToHome()=false 的首页已覆写本方法
+        // （handleBack 走 3 次连按），那条 confirmExit 分支在现网不可达。
+        // 契约：backToHome() 返回 false 的页面必须自行覆写 onBackInvoked。
         if (backToHome()) goHome();
-        else if (confirmExit()) finish();
     }
 
     /**
@@ -331,11 +330,6 @@ public abstract class BaseActivity extends AppCompatActivity {
         return true;
     }
 
-    /**
-     * 适老化退出确认：2 秒内连按两次返回键才真正退出。
-     *
-     * @return true 表示已达到退出条件，可以退出
-     */
     /** 清零「连按退出」计数：离开首页再回来、或走了不计数的分支（启动画面/删除模式）时调用。 */
     protected void resetBackTaps() {
         backTaps = 0;
@@ -348,7 +342,7 @@ public abstract class BaseActivity extends AppCompatActivity {
      * <p>改成「三次」而不是两次，是为了让首页的返回键<b>只有一个含义</b>：
      * 不再需要判断焦点在不在第一行、列表有没有滚动、播放服务在不在跑 ——
      * 那些分支正是过去「按两次不退出、反而后退/回后台」的根源。
-     * 2.5 秒内连按三次，老人误触几乎不可能触发。</p>
+     * 相邻两次间隔不超过 {@link #EXIT_TAP_WINDOW}（4 秒）、累计三次才退出，老人误触几乎不可能触发。</p>
      *
      * @return 0 = 达到退出条件；1 = 本轮第一次（调用方需提示一次）；2 = 已提示过（静默）
      */
@@ -365,18 +359,6 @@ public abstract class BaseActivity extends AppCompatActivity {
         return backTaps;
     }
 
-    protected boolean confirmExit() {
-        long now = SystemClock.elapsedRealtime();
-        // lastBackTime == 0 表示「还没按过」：elapsedRealtime 从开机起算，可能小于 2 秒，
-        // 不能直接拿 now - 0 比窗口（那会把开机头两秒的第一次按键判成「连按」而直接退出）。
-        if (lastBackTime != 0L && now - lastBackTime < EXIT_INTERVAL) {
-            lastBackTime = 0L;
-            return true;
-        }
-        lastBackTime = now;
-        Notify.show(R.string.elder_exit_hint);
-        return false;
-    }
 
     /**
      * 「非首页按返回」→ 回首页。

@@ -46,18 +46,9 @@ public final class BootLauncher {
     /** 两条链路共用的硬闸门：1 秒内不重复拉起（四条开机入口可能集中在几百毫秒内）。 */
     private static final long MIN_INTERVAL_MS = 1000L;
 
-    /**
-     * 「这还算开机阶段吗」的时间窗（毫秒）。
-     *
-     * <p><b>给谁用</b>：媒体库服务被绑定、通知监听被绑定 —— 这两个都是<b>运行期也会发生</b>的事件
-     * （用户点播放、切换通知使用权、服务被系统重连）。若不加窗口限制，用户正在别的应用里
-     * 就会被我们突然抢屏。120 秒覆盖绝大多数机型的开机阶段，超过就只当保活信号，不再抢界面。</p>
-     *
-     * <p><b>为什么不复用 BroadcastReceiver 里的 5 分钟</b>：那 5 分钟是给 {@code USER_UNLOCKED} 的
-     * —— 它只在「开机 / 切用户 / 重装」时发，本身就是罕见事件，窗口可以宽。而这两个绑定事件
-     * 在运行期很常见，窗口必须收紧。</p>
-     */
-    public static final long BOOT_WINDOW_MS = 120 * 1000L;
+    // R171：删除 BOOT_WINDOW_MS（120 秒）—— R156 把两处判断换成 hasBootEvidence() 后已零引用。
+    // 保留这段注释是为了让后来者知道：别再引入「以 elapsedRealtime 起算的开机窗」，
+    // 慢机型（TCL 5 分 19 秒）任何固定秒数都会漏，只能用「证据」。
 
     private static long lastLaunchAt;
 
@@ -68,7 +59,7 @@ public final class BootLauncher {
      * R156：本次进程是否**有证据**说明「它是被开机这件事拉起来的」。
      *
      * <p><b>为什么需要它</b>：原来两条豁免通道（通知监听被系统绑定、媒体库被系统绑定）用的是
-     * {@link #BOOT_WINDOW_MS}（120 秒）这个 <b>elapsedRealtime 时间窗</b>。而 TCL 实测
+     * 原本的 120 秒 <b>elapsedRealtime 时间窗</b>。而 TCL 实测
      * 「开机 08:37:42 → 本进程 08:43:01 才被创建」= <b>5 分 19 秒</b>（见 {@code BootReceiver} 注释），
      * 于是那两处判断<b>永远</b>命中 return —— 这两条本来最有希望的通道在 TCL 上从未生效过。</p>
      *
