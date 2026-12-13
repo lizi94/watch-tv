@@ -6,10 +6,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -17,7 +15,6 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 
 import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.R;
@@ -28,6 +25,7 @@ import com.github.catvod.utils.Path;
 
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Locale;
@@ -178,6 +176,8 @@ public class UpdateService extends Service {
                     write(body.byteStream(), body.contentLength(), version);
                 }
                 if (canceled) return;
+                // R174：装到一半报「解析包出错」的根因是**没校验完整性**。这里至少确认它是 APK。
+                if (!looksLikeApk(target)) throw new BrokenPackage("bad header");
                 UpdateState.downloaded(target);
                 // 先移除进度通知再发「下载完成」，否则两条通知会同时在通知栏里
                 removeProgressForeground();
@@ -189,7 +189,7 @@ public class UpdateService extends Service {
                     UpdateState.canceled();
                 } else {
                     Path.clear(target);
-                    UpdateState.failed(ResUtil.getString(R.string.update_download_failed));
+                    UpdateState.failed(ResUtil.getString(e instanceof BrokenPackage ? R.string.update_package_broken : R.string.update_download_failed));
                 }
                 removeProgressForeground();
                 stopSelf();
@@ -213,7 +213,10 @@ public class UpdateService extends Service {
                 UpdateState.progress(total, length, speedOf(total));
                 notifyProgress(version, total, length);
             }
-            if (total == 0) throw new IllegalStateException("empty download");
+            if (total == 0) throw new BrokenPackage("empty");
+            // ⛔ 有 Content-Length 就必须字节数完全一致：截断包能被系统安装器打开，
+            //    然后报"解析包错误"，用户根本想不到是下载没下完。
+            if (length > 0 && total != length) throw new BrokenPackage("incomplete " + total + "/" + length);
         }
     }
 
@@ -279,17 +282,16 @@ public class UpdateService extends Service {
 
     private void showDone(String version) {
         try {
-            boolean canInstall = canInstall();
+            // R174：不再按「有没有装未知应用的权限」二选一 —— 授权、选安装器、会话兜底
+            //   全部由应用内的 ApkInstaller 处理，通知只管把用户带回应用。
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this, Notify.DEFAULT)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle(getString(R.string.update_download_done))
                     .setContentText(getString(R.string.update_download_done_desc, version))
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                    // 有权限时点通知直接进系统安装器；没权限就回应用（在应用里引导授权，
-                    // 直接从通知硬启安装只会静默失败，用户完全看不懂发生了什么）
-                    .setContentIntent(canInstall ? installPending() : shellIntent());
-            if (canInstall) builder.addAction(0, getString(R.string.update_install), installPending());
+                    .setContentIntent(installPending());
+            builder.addAction(0, getString(R.string.update_install), installPending());
             NotificationManagerCompat.from(this).notify(NOTIFY_DONE, builder.build());
         } catch (Throwable e) {
             e.printStackTrace();
@@ -310,29 +312,15 @@ public class UpdateService extends Service {
     }
 
     /**
-     * 「安装」动作 → 系统安装器。
+     * 「安装」动作 —— <b>一律先打开应用</b>，由首页收到 {@link ApkInstaller#EXTRA_INSTALL} 后立即进安装流程。
      *
-     * <p>用 {@code PendingIntent.getActivity} 而不是「广播 → 再 startActivity」：
-     * 用户点通知动作本身就是前台交互，系统允许直接起安装界面；而广播里再起 Activity
-     * 在 Android 10+ 会被后台启动限制拦掉。</p>
+     * <p>⛔ 旧写法是把安装器的 {@code ACTION_VIEW} 塞进 {@code PendingIntent.getActivity}：
+     * 在"固件没有可接 ACTION_VIEW 的安装界面"的机型上，这个 PendingIntent 的目标解析不到，
+     * 用户点通知<b>完全没反应</b>（连异常都没有）。改成打开应用后，应用在前台，
+     * 既能走 {@code ACTION_VIEW}，也能退到会话安装，不受后台启动限制。</p>
      */
     private PendingIntent installPending() {
-        return PendingIntent.getActivity(this, 2, installViewIntent(), pendingFlags());
-    }
-
-    private Intent installViewIntent() {
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(apkUri(), "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        return intent;
-    }
-
-    private Uri apkUri() {
-        return FileProvider.getUriForFile(this, BuildConfig.APPLICATION_ID + ".provider", target);
-    }
-
-    private boolean canInstall() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls();
+        return PendingIntent.getActivity(this, 2, ApkInstaller.openAppIntent(this), pendingFlags());
     }
 
     private int pendingFlags() {
@@ -374,35 +362,29 @@ public class UpdateService extends Service {
     // ==================== 安装 ====================
 
     /**
-     * 拉起系统安装器。
+     * 拉起系统安装器 —— 统一委托 {@link ApkInstaller}（R174）。
      *
-     * <p>走 FileProvider（authority 与 Manifest 里的 {@code ${applicationId}.provider} 一致），
-     * 因为 targetSdk 37 下不允许用 {@code file://} 分享。</p>
-     *
-     * <p>Android 8+ 还需「安装未知应用」授权：没授权时**不要**直接 try 安装（会静默失败），
-     * 而是跳到系统授权页，让用户点一下回来再装。</p>
+     * <p>这里只保留一个转发，避免"下载服务"和"安装链路"各写一份、各自漏掉某类机型的兜底。</p>
      */
     public static void install(Context context, File apk) {
-        if (apk == null || !apk.exists()) {
-            Notify.show(R.string.update_file_missing);
-            return;
+        ApkInstaller.install(context, apk);
+    }
+
+    /** 包不完整 / 根本不是 APK —— 与「网络断了」分开提示，否则用户会反复重试同一个坏包。 */
+    private static final class BrokenPackage extends Exception {
+
+        BrokenPackage(String message) {
+            super(message);
         }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.getPackageManager().canRequestPackageInstalls()) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName()));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-                Notify.show(R.string.update_need_install_permission);
-                return;
-            }
-            Uri uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".provider", apk);
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, "application/vnd.android.package-archive");
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            context.startActivity(intent);
+    }
+
+    private static boolean looksLikeApk(File file) {
+        try (FileInputStream input = new FileInputStream(file)) {
+            byte[] head = new byte[4];
+            if (input.read(head) != head.length) return false;
+            return head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
         } catch (Throwable e) {
-            e.printStackTrace();
-            Notify.show(R.string.update_install_failed);
+            return false;
         }
     }
 

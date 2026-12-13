@@ -230,7 +230,9 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void setScale(int scale) {
         LiveSetting.putScale(scale);
-        mBinding.player.setResizeMode(scale);
+        // R175：索引 5 是新增的「原始」（不裁切），media3 对应 RESIZE_MODE_FIT=0。
+        //   直播/投屏恒为横屏 16:9，与「智能」结果相同，只需防越界。
+        mBinding.player.setResizeMode(scale > 4 ? 0 : scale);
         mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
     }
 

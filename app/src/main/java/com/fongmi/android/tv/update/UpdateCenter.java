@@ -5,6 +5,7 @@ import android.text.TextUtils;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.utils.NetAwait;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.Util;
@@ -30,6 +31,9 @@ public class UpdateCenter {
     public static final String REPO = "lizi94/watch-tv";
 
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=30";
+
+    /** 本次进程是否已经做过一次启动自动检查（进程被杀后自然复位）。 */
+    private static volatile boolean autoChecked;
 
     /** 加速前缀（与 {@link Mirror} 里的节点同源，这里只取最能穿透的 3 个做 JSON 兜底）。 */
     private static final String[] API_MIRRORS = {
@@ -79,6 +83,35 @@ public class UpdateCenter {
             }
             if (found.isNewer()) UpdateState.available(found);
             else UpdateState.latest();
+        });
+    }
+
+    /**
+     * 启动时的**静默**检查（R174）：只有「发现更新版本」才会写 {@link UpdateState}。
+     *
+     * <p>为什么不像 {@link #check()} 那样先 {@code checking()}：设置页的版本行观察同一个状态，
+     * 启动时自动检查若也写状态，用户随后打开设置会看到「检查失败 / 已是最新」——
+     * 那是他根本没按过按钮的一次检查，属于把界面带脏。失败与「已是最新」在这里一律静默。</p>
+     *
+     * <p>每次进程启动只尝试一次：成功后置 {@code autoChecked}；离线时不置位，
+     * 等回到首页再次触发（<code>HomeActivity</code> 会在 onResume 补一次）。</p>
+     */
+    public static void autoCheck() {
+        if (autoChecked) return;
+        if (!NetAwait.isOnline()) return;
+        int phase = UpdateState.getPhase();
+        if (phase == UpdateState.PHASE_AVAILABLE || phase == UpdateState.PHASE_CHECKING
+                || phase == UpdateState.PHASE_DOWNLOADING || phase == UpdateState.PHASE_DOWNLOADED) return;
+        autoChecked = true;
+        Task.submit(() -> {
+            UpdateInfo found = null;
+            for (String url : sources()) {
+                String body = OkHttp.string(url);
+                if (TextUtils.isEmpty(body)) continue;
+                found = pick(body);
+                if (found != null) break;
+            }
+            if (found != null && found.isNewer()) UpdateState.available(found);
         });
     }
 

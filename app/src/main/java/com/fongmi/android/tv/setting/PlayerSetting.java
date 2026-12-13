@@ -9,7 +9,8 @@ public class PlayerSetting {
     public static final int RENDER_SURFACE = 0;
     public static final int RENDER_TEXTURE = 1;
     public static final int MIN_SCALE = 0;
-    public static final int MAX_SCALE = 4;
+    /** 档位上限 = {@code R.array.select_scale} 末位（R175 追加第 6 档「原始」后为 5）。 */
+    public static final int MAX_SCALE = 5;
     private static final int MIN_SIZE = 0;
     private static final int MAX_SIZE = 3;
     private static final int MIN_BUFFER = 1;

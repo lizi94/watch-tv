@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
@@ -124,8 +125,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private FlagAdapter mFlagAdapter;
     private EpisodeAdapter mEpisodeAdapter;
     private QualityAdapter mQualityAdapter;
-    /** 缩放档位下标（与 {@code R.array.select_scale} 一致）：0 = 「默认」，R172 起含义为「按片源自动」。 */
-    private static final int SCALE_DEFAULT = 0;
+    /** 档位下标（与 {@code R.array.select_scale} 一致）：0 = 智能（按片源自动），5 = 原始（FIT，不裁切）。 */
+    private static final int SCALE_SMART = 0;
+    private static final int SCALE_ORIGINAL = 5;
 
     private ViewGroup.LayoutParams mFrameParams;
     private ValueAnimator mAnimator;
@@ -261,39 +263,54 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private int getScale() {
-        // 同电视端：历史里的 scale 可能越界，索引 R.array.select_scale(5 项) 前先夹取。
-        if (mHistory != null && mHistory.getScale() != -1) return Math.clamp(mHistory.getScale(), 0, 4);
-        return PlayerSetting.getScale();
+        // 历史/设置里的档位可能越界（旧数据、改坏的备份），索引 R.array.select_scale 前先夹取。
+        int max = ResUtil.getStringArray(R.array.select_scale).length - 1;
+        if (mHistory != null && mHistory.getScale() != -1) return Math.clamp(mHistory.getScale(), 0, max);
+        return Math.clamp(PlayerSetting.getScale(), 0, max);
     }
 
     /**
-     * 应用画面比例（R172）。
+     * 用户主动换档（R175）：记进本片历史，再应用。
      *
-     * <p>{@code scale} 是用户/历史里的<b>原始档位</b>（0=默认、4=缩放），照旧存进历史；
-     * 真正生效的模式由 {@link #resolveScale()} 决定 —— 「默认」档按片源自动。</p>
+     * <p>只有这条路径会写历史 —— 进片时只 {@link #apply(int)} 不写，
+     * 否则「设置」里的档位会被每部片的历史永久压死（R175 的核心修复）。</p>
      */
-    private void setScale(int scale) {
-        mVod.setScale(scale);
-        mBinding.player.setResizeMode(resolveScale());
-        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+    private void choose(int raw) {
+        mVod.setScale(raw);
+        apply(raw);
     }
 
     /**
-     * 实际生效的缩放模式（R172）。
+     * 按指定档位下发，<b>不写历史</b>（R175）。
      *
-     * <p><b>只改「默认(0)」这一档的含义</b>：横屏片源 → ZOOM（铺满、裁掉溢出的边），
-     * 竖屏片源 → FIT（保持原始比例、不裁）。用户手动选过的 16:9 / 4:3 / 铺满 / 缩放照旧生效。</p>
-     *
-     * <p>竖屏判据与「竖屏视频自动转屏」同口径（{@code getVideoHeight() > getVideoWidth()}），
-     * 不引入第二套判断。尺寸还没出来时先按 FIT，首帧前切换不可见。</p>
+     * <p>⛔ 以前是「先写历史 → 再 getScale() 回读 → 再解析」：写入与回读一旦不同步
+     * （详情没加载完时 {@code state.getHistory()} 还是 null），点击就静默无效。</p>
      */
-    private int resolveScale() {
-        int raw = getScale();
-        if (raw != SCALE_DEFAULT) return raw;
+    private void apply(int raw) {
+        mBinding.player.setResizeMode(resolve(raw));
+        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[raw]);
+    }
+
+    /**
+     * 档位 → media3 缩放模式（R175）。
+     *
+     * <p>只有「智能(0)」要按片源算；「原始(5)」是 FIT（不裁切）；其余档位原样下发
+     * （1=按宽、2=按高、3=拉伸、4=裁剪）。</p>
+     */
+    private int resolve(int raw) {
+        if (raw == SCALE_ORIGINAL) return AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        if (raw != SCALE_SMART) return raw;
         int width = player().getVideoWidth();
         int height = player().getVideoHeight();
         if (width <= 0 || height <= 0) return AspectRatioFrameLayout.RESIZE_MODE_FIT;
-        return height > width ? AspectRatioFrameLayout.RESIZE_MODE_FIT : AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+        // 竖屏片源：原始比例（详情页与全屏都一样，全屏时系统还会把屏幕转成竖屏）。
+        if (height > width) return AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        // 详情页窗口本身就是 16:9，继续铺满；全屏则**只在片源比屏幕更宽时**才铺满，
+        //   否则按原始比例完整显示 —— 20:9 手机上 16:9 片源铺满要上下各裁 10%，字幕正好在裁切区。
+        if (!isFullscreen()) return AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        float screen = Math.max(metrics.widthPixels, metrics.heightPixels) / (float) Math.min(metrics.widthPixels, metrics.heightPixels);
+        return (width / (float) height) > screen + 0.01f ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT;
     }
 
     private boolean isAutoRotate() {
@@ -769,7 +786,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.action.opening.setText(history.getOpening() <= 0 ? getString(R.string.play_op) : Util.timeMs(history.getOpening()));
         mBinding.control.action.ending.setText(history.getEnding() <= 0 ? getString(R.string.play_ed) : Util.timeMs(history.getEnding()));
         player().setSpeed(SpeedSetting.getPlayback());
-        setScale(getScale());
+        apply(getScale());
     }
 
     @Override
@@ -1079,7 +1096,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         int index = getScale();
         String[] array = ResUtil.getStringArray(R.array.select_scale);
         if (mKeyDown.getScale() != 1.0f) mKeyDown.resetScale();
-        else setScale(index == array.length - 1 ? 0 : ++index);
+        else choose(index == array.length - 1 ? 0 : ++index);
         setR1Callback();
     }
 
@@ -1199,6 +1216,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.title.setVisibility(View.VISIBLE);
         setRotate(player().isPortrait());
         mKeyDown.resetScale();
+        apply(getScale());
         App.post(mR3, 2000);
         hideControl();
     }
@@ -1214,6 +1232,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.title.setVisibility(View.INVISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);
         mKeyDown.resetScale();
+        apply(getScale());
         App.post(mR3, 2000);
         setRotate(false);
         hideControl();
@@ -1491,8 +1510,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onSizeChanged(VideoSize size) {
-        // R172：片源尺寸到了才定得了「默认」档的铺满/原始，先重设一次缩放模式。
-        mBinding.player.setResizeMode(resolveScale());
+        // R172：片源尺寸到了才定得了「智能」档的铺满/原始，先重设一次缩放模式。
+        apply(getScale());
         changeHeight();
         checkOrientation();
     }
@@ -1647,7 +1666,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onScale(int tag) {
         mKeyDown.resetScale();
-        setScale(tag);
+        choose(tag);
     }
 
     @Override
@@ -1778,6 +1797,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         super.onConfigurationChanged(newConfig);
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
+        // R174：全屏/竖屏判定依赖屏幕宽高比，转屏后必须重算一次（旋转过程中切换，用户看不到跳变）。
+        if (mBinding != null) apply(getScale());
         if (isFullscreen()) Util.hideSystemUI(this);
     }
 

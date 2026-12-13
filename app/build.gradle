@@ -30,8 +30,9 @@ android {
         // R161：在线更新（GitHub Releases + 8 个下载加速节点），自启版随标准版升 6.5.3（两树恒差 1）。
         // R171：随标准版升 6.7.1（两树恒差 1）：门控第二批 + 守护拉回身份改 Intent 标记。
         // R172：随标准版升 6.7.3（两树恒差 1）：默认画面比例智能 + 刷新首页断网闭环。
-        versionCode 673
-        versionName "6.7.3"
+        // R174：随标准版升 6.7.5（两树恒差 1）。
+        versionCode 675
+        versionName "6.7.5"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

@@ -387,11 +387,12 @@
     </string-array>
 
     <string-array name="select_scale">
-        <item>原始</item>
+        <item>智能</item>
         <item>16:9</item>
         <item>4:3</item>
         <item>填充</item>
         <item>裁剪</item>
+        <item>原始</item>
     </string-array>
 
     <string-array name="audio_effect_stability_levels">
@@ -453,6 +454,9 @@
     <string name="update_install_now">立即安装</string>
     <string name="update_file_missing">安装包不见了，请重新下载</string>
     <string name="update_need_install_permission">请先允许「安装未知应用」，再点一次安装</string>
+    <string name="update_install_no_installer">这台设备没有可用的安装器，请在文件管理里打开安装包</string>
+    <string name="update_system_block">系统禁止安装第三方应用，请在系统设置里允许后再试</string>
+    <string name="update_package_broken">安装包不完整，请重新下载</string>
     <string name="update_install_failed">无法启动安装程序</string>
     <string name="update_download_failed">下载失败</string>
     <string name="update_cancel">取消</string>

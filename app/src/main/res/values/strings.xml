@@ -396,12 +396,13 @@
         <item>Extra</item>
     </string-array>
 
-    <string-array name="select_scale">
-        <item>Default</item>
-        <item>16:9</item>
-        <item>4:3</item>
-        <item>Fill</item>
-        <item>Zoom</item>
+    <string-array name="select_scale">
+        <item>Smart</item>
+        <item>16:9</item>
+        <item>4:3</item>
+        <item>Fill</item>
+        <item>Zoom</item>
+        <item>Original</item>
     </string-array>
 
     <string-array name="audio_effect_stability_levels">
@@ -463,6 +464,9 @@
     <string name="update_install_now">Install now</string>
     <string name="update_file_missing">Package file not found</string>
     <string name="update_need_install_permission">Please allow installing unknown apps, then tap install again</string>
+    <string name="update_install_no_installer">This device has no usable installer. Open the APK from a file manager</string>
+    <string name="update_system_block">The system blocks installing third-party apps. Allow it in system settings and retry</string>
+    <string name="update_package_broken">The package is incomplete. Please download again</string>
     <string name="update_install_failed">Cannot start the installer</string>
     <string name="update_download_failed">Download failed</string>
     <string name="update_cancel">Cancel</string>

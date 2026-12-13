@@ -22,6 +22,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -114,6 +115,9 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     private EpisodeAdapter mEpisodeAdapter;
     private QualityAdapter mQualityAdapter;
     private ArrayAdapter mArrayAdapter;
+    /** 档位下标（与 {@code R.array.select_scale} 一致）：0 = 智能，5 = 原始（电视端两者同为 FIT）。 */
+    private static final int SCALE_ORIGINAL = 5;
+
     private ViewGroup.LayoutParams mFrameParams;
     private CustomKeyDownVod mKeyDown;
     private Clock mClock;
@@ -261,15 +265,29 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     private int getScale() {
         // 历史记录里的 scale 是 Room 原始值（旧版本数据 / 改坏的备份可能是 -2、5 或更大），
-        // 直接拿去索引 R.array.select_scale(5 项) 会越界崩 ⇒ 夹到合法区间。
-        if (mHistory != null && mHistory.getScale() != -1) return Math.clamp(mHistory.getScale(), 0, 4);
-        return PlayerSetting.getScale();
+        // 直接拿去索引 R.array.select_scale 会越界崩 ⇒ 夹到合法区间。
+        int max = ResUtil.getStringArray(R.array.select_scale).length - 1;
+        if (mHistory != null && mHistory.getScale() != -1) return Math.clamp(mHistory.getScale(), 0, max);
+        return Math.clamp(PlayerSetting.getScale(), 0, max);
     }
 
-    private void setScale(int scale) {
-        mVod.setScale(scale);
-        mBinding.player.setResizeMode(scale);
-        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+    /** 用户主动换档（R175）：记进本片历史，再应用。 */
+    private void choose(int raw) {
+        mVod.setScale(raw);
+        apply(raw);
+    }
+
+    /**
+     * 按指定档位下发，<b>不写历史</b>（R175）。
+     *
+     * <p>进片时只走这里 —— 以前 {@link #renderHistory} 会顺手把当时档位写进历史，
+     * 于是「设置」里的改动对每一部看过的片都永远无效（手机/电视同一个根因）。</p>
+     */
+    private void apply(int raw) {
+        // 电视屏是 16:9：0「智能」与 5「原始」都等价于 FIT（16:9 片源刚好铺满、4:3 留边、不裁任何内容），
+        //   所以电视端不需要按片源算，避免 2.35:1 宽银幕在全屏被裁掉上下（会切字幕）。
+        mBinding.player.setResizeMode(raw == SCALE_ORIGINAL ? AspectRatioFrameLayout.RESIZE_MODE_FIT : raw);
+        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[raw]);
     }
 
     @Override
@@ -680,7 +698,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         mBinding.control.action.opening.setText(history.getOpening() <= 0 ? getString(R.string.play_op) : Util.timeMs(history.getOpening()));
         mBinding.control.action.ending.setText(history.getEnding() <= 0 ? getString(R.string.play_ed) : Util.timeMs(history.getEnding()));
         player().setSpeed(SpeedSetting.getPlayback());
-        setScale(getScale());
+        apply(getScale());
     }
 
     @Override
@@ -1085,7 +1103,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     private void onScale() {
         int index = getScale();
         String[] array = ResUtil.getStringArray(R.array.select_scale);
-        setScale(index == array.length - 1 ? 0 : ++index);
+        choose(index == array.length - 1 ? 0 : ++index);
     }
 
     private void onSpeed() {
