@@ -32,6 +32,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.ui.PlayerSeekView;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.transition.ChangeBounds;
@@ -123,6 +124,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private FlagAdapter mFlagAdapter;
     private EpisodeAdapter mEpisodeAdapter;
     private QualityAdapter mQualityAdapter;
+    /** 缩放档位下标（与 {@code R.array.select_scale} 一致）：0 = 「默认」，R172 起含义为「按片源自动」。 */
+    private static final int SCALE_DEFAULT = 0;
+
     private ViewGroup.LayoutParams mFrameParams;
     private ValueAnimator mAnimator;
     private CustomKeyDown mKeyDown;
@@ -262,10 +266,34 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         return PlayerSetting.getScale();
     }
 
+    /**
+     * 应用画面比例（R172）。
+     *
+     * <p>{@code scale} 是用户/历史里的<b>原始档位</b>（0=默认、4=缩放），照旧存进历史；
+     * 真正生效的模式由 {@link #resolveScale()} 决定 —— 「默认」档按片源自动。</p>
+     */
     private void setScale(int scale) {
         mVod.setScale(scale);
-        mBinding.player.setResizeMode(scale);
+        mBinding.player.setResizeMode(resolveScale());
         mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+    }
+
+    /**
+     * 实际生效的缩放模式（R172）。
+     *
+     * <p><b>只改「默认(0)」这一档的含义</b>：横屏片源 → ZOOM（铺满、裁掉溢出的边），
+     * 竖屏片源 → FIT（保持原始比例、不裁）。用户手动选过的 16:9 / 4:3 / 铺满 / 缩放照旧生效。</p>
+     *
+     * <p>竖屏判据与「竖屏视频自动转屏」同口径（{@code getVideoHeight() > getVideoWidth()}），
+     * 不引入第二套判断。尺寸还没出来时先按 FIT，首帧前切换不可见。</p>
+     */
+    private int resolveScale() {
+        int raw = getScale();
+        if (raw != SCALE_DEFAULT) return raw;
+        int width = player().getVideoWidth();
+        int height = player().getVideoHeight();
+        if (width <= 0 || height <= 0) return AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        return height > width ? AspectRatioFrameLayout.RESIZE_MODE_FIT : AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
     }
 
     private boolean isAutoRotate() {
@@ -326,6 +354,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (v, insets) -> setStatusBar(insets));
         mKeyDown = CustomKeyDown.create(this, mBinding.player);
         mFrameParams = mBinding.video.getLayoutParams();
+        // R172：竖屏详情页首帧就按 16:9 定高。等第一次 onSizeChanged 再改会先露出 XML 的 220dp
+        //   再跳一下；而且从这一刻起窗口高度就与片源无关了（4:3 / 2.35:1 / 竖屏短剧都一样）。
+        if (isFixedWindow()) {
+            mFrameParams.height = playerHeight();
+            mBinding.video.setLayoutParams(mFrameParams);
+        }
         mBinding.progressLayout.showProgress();
         mBinding.swipeLayout.setEnabled(false);
         mClock = Clock.create();
@@ -1457,6 +1491,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onSizeChanged(VideoSize size) {
+        // R172：片源尺寸到了才定得了「默认」档的铺满/原始，先重设一次缩放模式。
+        mBinding.player.setResizeMode(resolveScale());
         changeHeight();
         checkOrientation();
     }
@@ -1508,20 +1544,44 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void changeHeight() {
-        if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
-        int videoWidth = player().getVideoWidth();
-        int videoHeight = player().getVideoHeight();
-        if (videoWidth == 0 || videoHeight == 0) return;
-        int viewWidth = ResUtil.getScreenWidth();
-        int minHeight = ResUtil.dp2px(150);
-        int maxHeight = ResUtil.getScreenHeight() / 2;
-        int calculated = (int) (viewWidth * ((float) videoHeight / videoWidth));
-        int finalHeight = Math.clamp(calculated, minHeight, Math.max(minHeight, maxHeight));
+        // R172：窗口恒为 16:9，与片源尺寸无关。动画骨架保留（全屏退出 / PiP 回来时高度可能不是
+        //   16:9，仍需要收敛），但目标不再由 videoWidth/videoHeight 决定。
+        if (!isFixedWindow()) return;
+        int finalHeight = playerHeight();
         if (finalHeight == mBinding.video.getHeight()) return;
         if (mAnimator.isRunning()) mAnimator.cancel();
         mAnimator.setIntValues(mBinding.video.getHeight(), finalHeight);
         mAnimator.setDuration(300);
         mAnimator.start();
+    }
+
+    /**
+     * 是否用「固定 16:9 窗口」（R172）。
+     *
+     * <p>只针对<b>竖屏手机详情页</b>（布局 tag=port，且屏幕确实竖着）。
+     * 平板横屏布局（{@code layout-sw600dp}，tag=land）本来就是 400×225 = 16:9，窗口不动；
+     * 全屏 / 画中画容器是 match_parent，改高度没有意义。这三类统一返回 false。</p>
+     */
+    private boolean isFixedWindow() {
+        if (!isPort() || isLand()) return false;
+        if (isFullscreen() || isInPictureInPictureMode()) return false;
+        return !ResUtil.isLand(this);
+    }
+
+    /**
+     * 竖屏详情页的播放窗口高度：屏宽 × 9/16（R172）。
+     *
+     * <p>宽度取本 Activity 的 {@code DisplayMetrics}，不用无参 {@code ResUtil.getScreenWidth()} ——
+     * 后者是 Application 侧且靠 {@code isLand(App)} 取长/短边，旋转瞬间可能与本页真实方向不一致（★C）。</p>
+     *
+     * <p>上下限只做防御（150dp 下限 / 半屏上限）：竖屏手机按 16:9 算出来必然落在这两者之间。</p>
+     */
+    private int playerHeight() {
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int height = Math.round(width * 9f / 16f);
+        int minHeight = ResUtil.dp2px(150);
+        int maxHeight = ResUtil.getScreenHeight() / 2;
+        return Math.clamp(height, minHeight, Math.max(minHeight, maxHeight));
     }
 
     private void setTrackVisible() {

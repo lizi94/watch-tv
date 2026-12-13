@@ -20,6 +20,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -106,11 +107,32 @@ abstract class BaseConfig {
         }
     }
 
+    /**
+     * 这次异常是不是「我们自己把它取消了」（换源、页面销毁、下一轮 load 顶掉上一轮）。
+     *
+     * <p>取消不回调 —— 调用方已经不再关心这一轮的结果。</p>
+     *
+     * <p>⛔⛔ R172：<b>超时必须判成失败，不能判成取消</b>。OkHttp 的连接/读取超时抛
+     * {@link SocketTimeoutException}，而它是 {@link InterruptedIOException} 的子类 ——
+     * 旧判据把它当取消 ⇒ {@link #loadConfig} 直接 return，<b>callback 一次都不回来</b>。
+     * 现象就是「断网时点『刷新首页』没反应」：按钮停在「刷新中…」，自动重试链又已在点击时被撤掉，
+     * 首页永久空到重启。同理，换源 / 换配置 / 直播 / 壁纸配置在超时场景下也全是静默的。</p>
+     */
     protected boolean isCanceled(Throwable e) {
+        if (hasTimeout(e)) return false;
         if ("Canceled".equals(e.getMessage())) return true;
         if (e instanceof InterruptedException) return true;
         if (e instanceof InterruptedIOException) return true;
         return e.getCause() instanceof InterruptedIOException;
+    }
+
+    /** 异常链上是否有超时（OkHttp 的超时可能被中途的包装层套一层，所以要顺着 cause 找）。 */
+    private static boolean hasTimeout(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SocketTimeoutException) return true;
+            if (t.getCause() == t) return false;
+        }
+        return false;
     }
 
     protected JsonArray fetchArray(JsonObject object, String key) {

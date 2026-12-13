@@ -1003,6 +1003,10 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      *   <li>1.5 秒内连按 ⇒ 直接忽略（防抖）。</li>
      * </ul>
      *
+     * <p>R172 补第四条：<b>没有活动网络</b> ⇒ 不发请求，直接提示「连接失败，联网后自动重试」并挂
+     * {@link #armSourceRetry()}。旧行为是照发一个注定 30 秒超时的请求，而超时异常又被
+     * {@code BaseConfig#isCanceled} 当成「取消」吞掉 ⇒ 按钮停 45 秒，且自动重试再也不回来。</p>
+     *
      * <p>⛔ 失败不清空已显示的内容、也不撤销自动重试：只换一句提示，其余交给既有链路。</p>
      */
     private void forceRefreshHome() {
@@ -1015,6 +1019,18 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         mLastRefreshAt = now;
         if (TextUtils.isEmpty(VodConfig.get().getConfig().getUrl())) {
             Notify.show(R.string.home_refresh_no_source);
+            return;
+        }
+        // R172：**没有活动网络时不再发一个注定 30 秒超时的请求**。
+        //   旧表现：按钮变「刷新中…」→ 最长 45 秒才等到一句失败 → 而且点击时已撤掉自动重试链
+        //   ⇒ 首页永久空到重启（老人原话：「点了没反应，也没法把内容拉回来」）。
+        //   现在直接给结论（复用既有文案「连接失败，联网后自动重试」），并挂「网络恢复即重载」——
+        //   armSourceRetry 的离线分支就是 NetAwait.whenReady，网一回来立刻重载并刷新首页内容。
+        //   ⚠ 仅当系统报告「没有任何活动网络」时才走这条；「连着路由器但外网断」isOnline 为 true
+        //     （R131 口径），仍走真实请求，由超时回调 + 自动重试收尾。
+        if (!NetAwait.isOnline()) {
+            Notify.show(R.string.home_empty_source);
+            armSourceRetry();
             return;
         }
         mRefreshing = true;
@@ -1050,6 +1066,9 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     private void onRefreshTimeout() {
         if (!mRefreshing) return;
         finishRefresh(false);
+        // R172：回调真的丢了也必须把自动重试挂回去。点击时 cancelConfigAwait() 已经撤掉唯一那条链，
+        //   这里不挂 ⇒ 一句失败提示之后首页永久空（断网刷新的另一半根因）。
+        armSourceRetry();
     }
 
     /** R169：手动刷新的收尾 —— 复原按钮文字 + 一句结果提示（成功/失败都由它说清）。 */
