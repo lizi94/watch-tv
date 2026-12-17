@@ -47,7 +47,7 @@ public final class ApkInstaller {
     public static final String EXTRA_INSTALL = "install_update";
 
     /** 会话安装的结果回调 action（与 {@code InstallResultReceiver} 的 intent-filter 必须一致）。 */
-    static final String ACTION_RESULT = "com.fongmi.android.tv.action.INSTALL_RESULT";
+    static final String ACTION_RESULT = "com.watchtv.tv.action.INSTALL_RESULT";
 
     private ApkInstaller() {
     }

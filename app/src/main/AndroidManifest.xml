@@ -116,7 +116,7 @@
             android:name=".update.InstallResultReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.fongmi.android.tv.action.INSTALL_RESULT" />
+                <action android:name="com.watchtv.tv.action.INSTALL_RESULT" />
             </intent-filter>
         </receiver>
 

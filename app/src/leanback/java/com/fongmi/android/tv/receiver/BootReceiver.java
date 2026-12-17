@@ -37,7 +37,7 @@ public class BootReceiver extends BroadcastReceiver {
 
     private static final String TAG = "BootRetry";
     /** 内部重试 action：显式 Intent 自派发，不需要在 Manifest 里声明。 */
-    private static final String ACTION_RETRY = "com.fongmi.android.tv.action.BOOT_RETRY";
+    private static final String ACTION_RETRY = "com.watchtv.tv.action.BOOT_RETRY";
     private static final String EXTRA_STEP = "step";
     /** 用户解锁完成（相当于「已经能显示界面了」），见 Manifest 里给本 Receiver 加的 filter。 */
     private static final String ACTION_USER_UNLOCKED = "android.intent.action.USER_UNLOCKED";
