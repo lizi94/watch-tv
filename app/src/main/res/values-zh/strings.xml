@@ -268,6 +268,8 @@
     <string name="setting_backup">备份</string>
     <string name="setting_restore">恢复</string>
     <string name="setting_version">版本</string>
+    <string name="setting_feedback">提交建议</string>
+    <string name="feedback_dialog_hint">请用手机扫一扫，在手机上打开「提交建议」</string>
     <string name="setting_choose">选择</string>
     <string name="setting_off">关</string>
     <string name="setting_on">开</string>

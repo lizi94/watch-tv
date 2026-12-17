@@ -34,6 +34,9 @@ import java.util.regex.Pattern;
 
 public class Util {
 
+    /** R177：设置页「提交建议」打开的链接（建议 / 反馈邀请地址）。 */
+    public static final String URL_FEEDBACK = "https://chat.logyu.cc/invite/twNLXJMJ";
+
     private static final Pattern EPISODE = Pattern.compile("(?i)(?:ep|第|e|[\\-\\.\\s])\\s?(\\d{1,4})");
 
     public static void toggleFullscreen(Activity activity, boolean fullscreen) {
@@ -107,12 +110,21 @@ public class Util {
      * 电视版若系统没有可用浏览器则给出提示，避免无声失败。
      */
     public static void openUrl(Context context, String url) {
+        if (!tryOpenUrl(context, url)) Notify.show(R.string.open_url_fail);
+    }
+
+    /**
+     * R177：尝试打开外部链接；失败（没有可用浏览器等）返回 false 且不弹提示，
+     * 调用方可自行兜底（电视端「提交建议」据此改弹二维码；手机端仍走 {@link #openUrl} 的提示）。
+     */
+    public static boolean tryOpenUrl(Context context, String url) {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
-        } catch (ActivityNotFoundException e) {
-            Notify.show(R.string.open_url_fail);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

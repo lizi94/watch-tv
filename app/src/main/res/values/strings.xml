@@ -269,6 +269,8 @@
     <string name="setting_backup">Backup</string>
     <string name="setting_restore">Restore</string>
     <string name="setting_version">Version</string>
+    <string name="setting_feedback">Feedback</string>
+    <string name="feedback_dialog_hint">Scan with your phone to open Feedback</string>
     <string name="setting_choose">Choose</string>
     <string name="setting_off">Off</string>
     <string name="setting_on">On</string>

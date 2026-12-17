@@ -37,8 +37,9 @@ android {
         // R172：随标准版升 6.7.3（两树恒差 1）：默认画面比例智能 + 刷新首页断网闭环。
         // R174：随标准版升 6.7.5（两树恒差 1）。
         // R176：更换应用包名为 com.watchtv.tv，随标准/自启两树同步升版（两树恒差 1）。
-        versionCode 677
-        versionName "6.7.7"
+        // R177：设置域新增「提交建议」入口（非破坏性改动），随标准/自启两树同步升版（两树恒差 1）。
+        versionCode 679
+        versionName "6.7.9"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

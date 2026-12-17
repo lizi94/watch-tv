@@ -27,6 +27,7 @@ import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.dialog.ConfirmDialog;
 import com.fongmi.android.tv.ui.dialog.ConfigDialog;
 import com.fongmi.android.tv.ui.dialog.DohDialog;
+import com.fongmi.android.tv.ui.dialog.FeedbackDialog;
 import com.fongmi.android.tv.ui.dialog.HistoryDialog;
 import com.fongmi.android.tv.ui.dialog.RestoreDialog;
 import com.fongmi.android.tv.utils.ElderLock;
@@ -39,6 +40,7 @@ import com.fongmi.android.tv.update.UpdateCenter;
 import com.fongmi.android.tv.update.UpdateInfo;
 import com.fongmi.android.tv.update.UpdateState;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.bean.Doh;
 import com.github.catvod.net.OkHttp;
 
@@ -187,6 +189,7 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Liv
         mBinding.danmaku.setOnClickListener(this::onDanmaku);
         mBinding.restore.setOnClickListener(this::onRestore);
         mBinding.version.setOnClickListener(this::onVersion);
+        mBinding.feedback.setOnClickListener(this::onFeedback);
         mBinding.vod.setOnLongClickListener(this::onVodEdit);
         mBinding.live.setOnLongClickListener(this::onLiveEdit);
         mBinding.wall.setOnLongClickListener(this::onWallEdit);
@@ -331,6 +334,11 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Liv
             return;
         }
         UpdateCenter.check();
+    }
+
+    /** R177：设置页「提交建议」—— 有浏览器直接打开；电视没有浏览器就弹二维码，老人用手机扫一下即可。 */
+    private void onFeedback(View view) {
+        if (!Util.tryOpenUrl(this, Util.URL_FEEDBACK)) FeedbackDialog.show(this);
     }
 
     /**
