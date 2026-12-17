@@ -16,7 +16,12 @@ android {
     compileSdk libs.versions.compileSdk.get().toInteger()
 
     defaultConfig {
-        applicationId "com.fongmi.android.tv"
+        // R176（2026-12-17 用户定案）：应用包名（applicationId）改为 com.watchtv.tv，四个包统一。
+        // ⛔ namespace 保持 com.fongmi.android.tv：它是 Java 源码包 / R 类 / ViewBinding / EventBus 索引的
+        //    命名空间（975 个 Java + 110 个布局类名都挂在这里），改它对「装在设备上的包名」毫无影响。
+        //    Manifest 里 ${applicationId}.provider / .androidx-startup 会自动跟着新包名走。
+        // ⚠ 包名变了 ⇒ 不能覆盖安装旧版（com.fongmi.android.tv），系统视为两个应用；旧应用的数据不继承。
+        applicationId "com.watchtv.tv"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
         // 版本号规则（2026-11-10 用户定案，修订 ★AF）：标准版 = GitHub 最新发布 + 1；
@@ -31,8 +36,9 @@ android {
         // R171：随标准版升 6.7.1（两树恒差 1）：门控第二批 + 守护拉回身份改 Intent 标记。
         // R172：随标准版升 6.7.3（两树恒差 1）：默认画面比例智能 + 刷新首页断网闭环。
         // R174：随标准版升 6.7.5（两树恒差 1）。
-        versionCode 675
-        versionName "6.7.5"
+        // R176：更换应用包名为 com.watchtv.tv，随标准/自启两树同步升版（两树恒差 1）。
+        versionCode 677
+        versionName "6.7.7"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

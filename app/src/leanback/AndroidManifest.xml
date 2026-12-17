@@ -287,7 +287,7 @@
 
         <!-- 通知监听保活（2026-10-29）：不读通知内容，只借系统绑定把进程留住 / 拉回。
              需要用户在「通知使用权」里授权，或用 adb：
-             cmd notification allow_listener com.fongmi.android.tv/com.fongmi.android.tv.service.RevivalListener -->
+             cmd notification allow_listener com.watchtv.tv/com.fongmi.android.tv.service.RevivalListener -->
         <service
             android:name=".service.RevivalListener"
             android:exported="true"
