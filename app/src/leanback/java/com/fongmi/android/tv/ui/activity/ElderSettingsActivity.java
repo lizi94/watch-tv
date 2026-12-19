@@ -209,7 +209,7 @@ public class ElderSettingsActivity extends BaseActivity {
     /**
      * 全局字号大小：循环 标准→大→特大→超大→极大→标准。
      * 档位系数作用于全局 density/scaledDensity，文字、按钮、边框、圆角、间距等比缩放。
-     * R181：电视端海报尺寸已并入本档位（字号 0..4 → 列数 7/6/5/4/3），这是唯一的显示档位开关。
+     * R181 起电视端海报尺寸并入本档位（R182 定稿：字号 0..4 → 列数 8/7/6/5/4），这是唯一的显示档位开关。
      * 切换后重建当前页让新倍率立即生效；其余页面回前台时按字号变化自动重建/重排。
      */
     private void onFont(View view) {
@@ -254,7 +254,7 @@ public class ElderSettingsActivity extends BaseActivity {
         initConfig();
         // ⚠ 顺序有讲究：size() 必须是「尺寸类」事件（getVideo + getHistory(renew=true)，
         // 重建 presenter 让新列数生效），home()/history() 只刷内容不换 presenter。
-        // 恢复默认把字号打回「标准」→ 海报同步回到 7 列；发 size() 让后台存活的列表页也按默认列数重排。
+        // 恢复默认把字号打回「标准」→ 海报同步回到 8 列；发 size() 让后台存活的列表页也按默认列数重排。
         RefreshEvent.size();
         RefreshEvent.home();
         RefreshEvent.history();

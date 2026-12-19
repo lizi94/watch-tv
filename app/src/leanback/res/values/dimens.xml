@@ -46,7 +46,7 @@
          即「每档 +1dp」的等距递进：低档位细、高档位粗，但高档位不再失控（原 6dp 是 +1.2/档、顶到 12dp）。
          dp 按设备真实 density 换算 ⇒ 720p / 1080p / 4K 电视在同一档位下视觉粗细一致。
 
-         「图片尺寸档位」（PlayerSetting.getSize → 列数 4~7）只改每行列数、**不改 density**，
+         「图片尺寸档位」（PlayerSetting.getSize → 电视端 8/7/6/5/4 列、手机端 4~7 列）只改每行列数、**不改 density**，
          故不参与本值缩放 —— 用户 2026-10-12 裁定：所有焦点框固定同宽，封面不随图片档位变化。
          唯一例外：shape_live_focused（直播浮层）用自己的 1.5dp 白 + 4dp，不套本令牌。 -->
     <dimen name="ag_stroke_hairline">1dp</dimen>

@@ -50,7 +50,7 @@ public class ElderMode {
      *   <li>{@code elder_key_sound} —— 按键音；</li>
      *   <li>{@code elder_font_size} —— 字号档位；</li>
      *   <li>{@code size} —— 手机端图片尺寸（4 档）；电视端 R181 起海报尺寸/列数由 {@code elder_font_size} 派生
-     *       （7/6/5/4/3 列），不读不写本键；保留清理以便手机端与回滚一致；</li>
+     *       （8/7/6/5/4 列），不读不写本键；保留清理以便手机端与回滚一致；</li>
      *   <li>{@code elder_nav_live} —— 手机版底部导航「直播」入口（电视版不读，登记以保持双端口径一致）；</li>
      * </ul>
      *

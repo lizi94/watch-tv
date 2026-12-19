@@ -72,7 +72,7 @@ public class PlayerSetting {
 
     public static int getSize() {
         // R181：电视端不再有独立的「海报尺寸」档位 —— 海报由全局字号档位唯一派生：
-        //   字号 0..4（标准/大/特大/超大/极大）→ 列数 7/6/5/4/3（Product.getColumn 的 abs(size-7)）。
+        //   字号 0..4（标准/大/特大/超大/极大）→ 列数 8/7/6/5/4（R182 定稿；Product.getColumn 的 8-size）。
         //   电视端不读取也不写入历史 size 键（旧键保留：手机端仍用，回滚旧版也能读回）。
         if (Util.isLeanback()) return Math.clamp(Setting.getFontSize(), 0, 4);
         // 手机端保持原有 4 档「海报尺寸」与默认「大」（size=2 → 竖屏 3 列；Prefers 有值则尊重用户选择）。

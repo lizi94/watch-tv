@@ -142,7 +142,7 @@ public abstract class BaseActivity extends AppCompatActivity {
      * <p>与 {@link #autoRecreateOnFontChange()} 同一机制：回前台时按需重建。<b>列数</b>
      * （{@code GridLayoutManager} 的 spanCount、{@code SpaceItemDecoration} 的 spanCount、
      * {@code Lists.partition} 的分组长度）由 {@code Product#getColumn()}（← {@link PlayerSetting#getSize()}）
-     * 决定。R181 起电视端 {@link PlayerSetting#getSize()} 直接由字号档位派生（7/6/5/4/3 列），不再有独立海报开关；
+     * 决定。R181 起电视端 {@link PlayerSetting#getSize()} 直接由字号档位派生（R182 定稿 8/7/6/5/4 列），不再有独立海报开关；
      * 改字号时本页也会因字号倍率变化而重建。R180 的 {@code RefreshEvent.SIZE} 就地重排（首页 / 历史 /
      * 收藏 / 搜索结果页）保留作为恢复默认等派发场景的兜底。</p>
      *
