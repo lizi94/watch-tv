@@ -105,6 +105,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class HomeActivity extends BaseActivity implements VodPresenter.OnClickListener, FuncPresenter.OnClickListener, HistoryPresenter.OnClickListener, HomeChipPresenter.OnClickListener, HomeFilterDialog.Listener {
 
@@ -506,13 +507,15 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     /** R174：启动后多久开始静默检查更新（避开启动画面与开机直达）。 */
     private static final long UPDATE_CHECK_DELAY = 8_000L;
+    /** R179：首页前台期间每隔多久重新检查一次（电视长期不重启也能发现新版本）。 */
+    private static final long UPDATE_POLL_INTERVAL = 30 * 60 * 1000L;
+    /** R179：启动画面/直达未就绪时的短重试；不占用正常轮询周期。 */
+    private static final long UPDATE_POLL_RETRY = 10_000L;
     /** R174：同一版本两次弹窗的最小间隔（24 小时），避免每次打开都烦。 */
     private static final long UPDATE_PROMPT_GAP = 24 * 60 * 60 * 1000L;
     private static final String PREF_UPDATE_CODE = "update_prompt_code";
     private static final String PREF_UPDATE_AT = "update_prompt_at";
 
-    /** 本次会话是否已经弹过更新弹窗（进程内，冷启动复位）。 */
-    private boolean updatePromptShown;
     private final Runnable mUpdateCheck = this::runUpdateCheck;
     private final UpdateState.Listener mUpdateListener = this::maybePromptUpdate;
 
@@ -568,6 +571,14 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     private CustomScroller mScroller;
     /** 内容区最后一行：跨页接续余数用，避免每页各自分行在滚动中出现成组空列位。 */
     private ArrayObjectAdapter mLast;
+    /** 当前分类已加载的全部条目快照（R180）：海报尺寸变化时就地重排，不重新请求网络。 */
+    private final List<Vod> mLoaded = new ArrayList<>();
+    /** 内容区当前行的引用（与 {@link #mLoaded} 同步）：重排后按行对象找回焦点行。 */
+    private final List<ListRow> mContentRows = new ArrayList<>();
+    /** 首页退到设置页期间收到 SIZE 时暂存的待恢复焦点（回到前台再请求，避免窗口未聚焦时落焦失效）。 */
+    private ListRow mPendingFocusRow;
+    private int mPendingFocusRowOffset = -1;
+    private int mPendingFocusColumn = -1;
     /** 内容行 Presenter：页面级复用，避免每翻一页多堆一个（见 {@link #vodPresenter}）。 */
     private VodPresenter mVodPresenter;
     /** 内容区空态占位卡标记项（EmptyCardPresenter.Item）：当前正显示的空态行，数据到达或内容区重建时移除。 */
@@ -836,7 +847,11 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 //   原逻辑「焦点在第 0 行才显示标题栏」是「无数据源 / 无网络时标题时间区域消失」的
                 //   第二个根因：那两种情况下首行不再是功能区行（是空态卡或 chips 行）⇒ position 永远
                 //   不为 0 ⇒ 标题栏被永久隐藏。标题栏现在**恒显示**，不随选中行变化。
-                if (mPresenter.isDelete()) setHistoryDelete(false);
+                // R179：只有焦点真正离开「最近观看」行才退出删除态。原先是任何选中回调
+                //   （含布局重排/重新绑定触发的）都无条件清状态 —— 图标还在、状态已是 false，
+                //   再按 OK 会走 onItemClick 播放视频。
+                int historyIndex = mHistoryRow == null ? -1 : mAdapter.indexOf(mHistoryRow);
+                if (mPresenter.isDelete() && position != RecyclerView.NO_POSITION && (historyIndex < 0 || position != historyIndex)) setHistoryDelete(false);
                 // R167：删掉 R162 的「进入分类行时预对齐选中位置」——它只改对齐、改不了焦点落点，
                 // 留着只会让人误以为有拦截。落点交给框架默认行为（用户定案：不再追求锁定分类）。
             }
@@ -1920,8 +1935,15 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 回到首页时 onResume 会再排一次，不会漏。</p>
      */
     private void runUpdateCheck() {
-        if (!isUpdatePromptable()) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (!isUpdatePromptable()) {
+            // 启动画面/开机直达尚未就绪：短重试，不占用正常轮询周期
+            App.post(mUpdateCheck, UPDATE_POLL_RETRY);
+            return;
+        }
         UpdateCenter.autoCheck();
+        // R179：启动后首次检查（8s 后）排下一轮；此后每 30 分钟一轮，直到退到后台（onPause 撤销）
+        App.post(mUpdateCheck, UPDATE_POLL_INTERVAL);
     }
 
     /** 弹窗前置条件：页面活着、首页在前台、已经离开启动画面。 */
@@ -1938,16 +1960,15 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * 只在真正要弹的那一刻记账 —— 被告知"当前不在首页"而跳过的，不算用过机会。</p>
      */
     private void maybePromptUpdate() {
-        if (updatePromptShown) return;
         if (UpdateState.getPhase() != UpdateState.PHASE_AVAILABLE) return;
         if (!isUpdatePromptable()) return;
         UpdateInfo info = UpdateState.getInfo();
         if (info == null || info.versionCode() <= 0) return;
         long now = System.currentTimeMillis();
+        // R179：去重只看「已弹过的 versionCode」（同版本 24 小时最多一次）；轮询到更高版本立即再弹
         if (Prefers.getInt(PREF_UPDATE_CODE) == info.versionCode() && now - Prefers.getLong(PREF_UPDATE_AT) < UPDATE_PROMPT_GAP) return;
         Prefers.put(PREF_UPDATE_CODE, info.versionCode());
         Prefers.put(PREF_UPDATE_AT, now);
-        updatePromptShown = true;
         UpdateDialog.create().show(this);
     }
 
@@ -2217,6 +2238,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     private void addVideo(Result result) {
         // 封面统一 3:4 竖版；「封面大小」设置（列数）仍由 Product.getColumn 驱动，不失效
+        mLoaded.addAll(result.getList());
         addGrid(result.getList(), Style.rect());
         checkMore();
     }
@@ -2252,16 +2274,16 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
             rows.add(new ListRow(mLast));
         }
         mAdapter.addAll(mAdapter.size(), rows);
+        mContentRows.addAll(rows);
     }
 
     /**
      * 内容行 Presenter（懒建一次）。
      *
-     * <p>⛔ 这里<b>只缓存 presenter 实例本身</b>；封面尺寸由 presenter 在每次创建 holder 时
-     * 按当前「图片尺寸」档位重算（见 {@code VodPresenter#onCreateViewHolder}）。<b>不能连尺寸一起缓存</b> ——
+     * <p>⛔ 这里<b>只缓存 presenter 实例本身</b>；封面尺寸由 presenter 在每次绑定 holder 时
+     * 按当前「海报尺寸」档位重算（见 {@code VodPresenter#onBindViewHolder}）。<b>不能连尺寸一起缓存</b> ——
      * 本页在档位变化时<b>不重建</b>（{@link #autoRecreateOnSizeChange()} 返回 false，
-     * 只走 {@code RefreshEvent.SIZE → getVideo()}），presenter 会被一直复用，
-     * 缓存尺寸的后果就是「改了图片尺寸，分类/推荐列表毫无变化」。</p>
+     * 只走 {@code RefreshEvent.SIZE → applySizeChange()}），presenter 会被一直复用。</p>
      */
     private VodPresenter vodPresenter(Style style) {
         if (mVodPresenter == null) mVodPresenter = new VodPresenter(this, style);
@@ -2358,8 +2380,17 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         // ⚠ 2026-10-16 加固：本方法会被 onChildViewHolderSelected（布局/滚动过程中同步触发）
         // 调到，此时对子 RecyclerView 的 adapter 发通知会抛
         // IllegalStateException: Cannot call this method while RecyclerView is computing a layout or scrolling
-        // —— 该异常在 bind 路径（非 EventBus）⇒ 会真闪退。布局中则跳过（下次绑定时状态自然生效）。
-        if (mBinding.recycler.isComputingLayout()) return;
+        // —— 该异常在 bind 路径（非 EventBus）⇒ 会真闪退。
+        // R179：布局计算中不能直接丢通知（旧实现先翻状态再 return，导致图标停在旧态、状态却已翻转）；
+        //   改为 post 到本次布局结束补一次重绘，并且只按「当前状态仍是本次目标值」刷新，避免覆盖后续切换。
+        if (mBinding.recycler.isComputingLayout()) {
+            mBinding.recycler.post(() -> {
+                if (isFinishing() || isDestroyed() || mHistoryAdapter == null) return;
+                if (mPresenter.isDelete() != delete || mBinding.recycler.isComputingLayout()) return;
+                mHistoryAdapter.notifyArrayItemRangeChanged(0, mHistoryAdapter.size());
+            });
+            return;
+        }
         mHistoryAdapter.notifyArrayItemRangeChanged(0, mHistoryAdapter.size());
     }
 
@@ -2381,11 +2412,126 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         return mAdapter.indexOf(mChipRow) + 1;
     }
 
+    /**
+     * R180：海报尺寸档位变化 → 就地把当前已加载条目按新列数重新分行（不重拉网络、不闪白）。
+     *
+     * <p>首页覆写 {@code autoRecreateOnSizeChange()} 为 false，原实现收到 SIZE 后调用
+     * {@code getVideo() + getHistory(true)}：清空内容、重新发 homeContent 请求，网络回来前不重排；
+     * 且新建行后复用 RecycledViewPool 里的旧 Holder（旧宽高/旧字号）。现在改为：
+     * ① 用 {@link #mLoaded} 快照直接按新列数重建内容行，保留当前 chip、已翻页数与内容状态；
+     * ② 最近观看行直接重绑（{@code HistoryPresenter} 在绑定期重算尺寸），不查库；</p>
+     *
+     * <p>焦点：若原先停在某张 Vod 封面上，按 id + siteKey 找到新行列位置并滚回、落焦该卡；
+     * 失败则退回既有 {@link #focusContentRow()}（只影响无法定位的极端情况，不会把焦点甩飞）。</p>
+     */
+    private void applySizeChange() {
+        if (isFinishing() || isDestroyed() || mBinding == null) return;
+        if (mBinding.recycler.isComputingLayout()) {
+            mBinding.recycler.post(this::applySizeChange);
+            return;
+        }
+        List<Vod> snapshot = new ArrayList<>(mLoaded);
+        if (!snapshot.isEmpty()) {
+            Vod anchor = focusedVod();
+            int anchorIndex = anchor == null ? -1 : indexOfVod(snapshot, anchor);
+            int columns = Product.getColumn(Style.rect());
+            boolean hadProgress = mAdapter.indexOf("progress") != -1;
+            removeContent();
+            mLoaded.addAll(snapshot);
+            addGrid(snapshot, Style.rect());
+            if (hadProgress) mAdapter.add("progress");
+            if (anchorIndex >= 0) {
+                int rowOffset = anchorIndex / columns;
+                ListRow row = mContentRows.get(rowOffset);
+                if (hasWindowFocus()) focusContentVod(row, rowOffset, anchorIndex % columns);
+                else {
+                    mPendingFocusRow = row;
+                    mPendingFocusRowOffset = rowOffset;
+                    mPendingFocusColumn = anchorIndex % columns;
+                }
+            } else if (anchor != null) focusContentRow();
+        }
+        if (mHistoryAdapter != null && mHistoryAdapter.size() > 0) mHistoryAdapter.notifyArrayItemRangeChanged(0, mHistoryAdapter.size());
+        markSizeApplied();
+    }
+
+    /** 当前焦点所在卡片对应的 Vod（含列表行嵌套 HorizontalGridView）；不在内容卡片上返回 null。 */
+    private Vod focusedVod() {
+        View focused = getCurrentFocus();
+        if (focused == null) return null;
+        View child = focused;
+        while (child != null && child.getParent() instanceof View parent) {
+            if (parent instanceof RecyclerView rv) {
+                RecyclerView.ViewHolder vh = rv.getChildViewHolder(child);
+                if (vh instanceof ItemBridgeAdapter.ViewHolder bridge && bridge.getItem() instanceof Vod vod) return vod;
+            }
+            child = parent;
+        }
+        return null;
+    }
+
+    private int indexOfVod(List<Vod> list, Vod target) {
+        for (int i = 0; i < list.size(); i++) {
+            Vod item = list.get(i);
+            if (Objects.equals(item.getId(), target.getId()) && Objects.equals(item.getSiteKey(), target.getSiteKey())) return i;
+        }
+        return -1;
+    }
+
+    /** 把焦点送回重排后的同一张 Vod 卡片（行对象直接来自重建后的 {@link #mContentRows}）。 */
+    private void focusContentVod(ListRow row, int rowOffset, int column) {
+        int outerPosition = getContentIndex() + rowOffset;
+        mBinding.recycler.post(() -> {
+            if (isFinishing() || isDestroyed() || mBinding == null) return;
+            mBinding.recycler.scrollToPosition(outerPosition);
+            mBinding.recycler.post(() -> {
+                if (isFinishing() || isDestroyed() || mBinding == null) return;
+                View rowView = findAttachedRow(row);
+                RecyclerView inner = firstInnerRecycler(rowView);
+                if (inner == null) {
+                    focusContentRow();
+                    return;
+                }
+                if (inner instanceof HorizontalGridView grid) grid.setSelectedPosition(column);
+                inner.post(() -> {
+                    if (isFinishing() || isDestroyed() || inner.getLayoutManager() == null) return;
+                    View card = inner.getLayoutManager().findViewByPosition(column);
+                    if (card != null) card.requestFocus();
+                    else inner.requestFocus();
+                });
+            });
+        });
+    }
+
+    /** 从设置页回到首页时补发服从重排前锚点的落焦（见 {@link #mPendingFocusRow}）。 */
+    private void restorePendingFocus() {
+        ListRow row = mPendingFocusRow;
+        if (row == null || mBinding == null) return;
+        int rowOffset = mPendingFocusRowOffset;
+        int column = mPendingFocusColumn;
+        mPendingFocusRow = null;
+        if (mAdapter.indexOf(row) == -1) return;
+        focusContentVod(row, rowOffset, column);
+    }
+
+    private RecyclerView firstInnerRecycler(View view) {
+        if (!(view instanceof ViewGroup group)) return null;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof RecyclerView rv) return rv;
+            RecyclerView nested = firstInnerRecycler(child);
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+
     /** 清空分类 chips 行之后的内容区。 */
     private void removeContent() {
         // 内容区重建 → 行末接续状态归零。放在这里是因为切分类 / 刷新 / 空态三条路径都必经此方法，
         // 一次覆盖最全；否则会把上一个分类的余数补进新分类的首行。
         mLast = null;
+        mLoaded.clear();
+        mContentRows.clear();
         int index = getContentIndex();
         if (index >= 1 && index < mAdapter.size()) mAdapter.removeItems(index, mAdapter.size() - index);
         mEmptyItem = null;
@@ -2698,6 +2844,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         if (chipChanged && item instanceof Class type) cached = mChipCache.get(type.getTypeId());
         if (cached != null && !cached.getList().isEmpty()) {
             mCacheShown = true;
+            mLoaded.addAll(cached.getList());
             addGrid(cached.getList(), Style.rect());
             mScroller.reset();
             mScroller.endLoading(false);
@@ -2792,8 +2939,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 getHistory();
                 break;
             case SIZE:
-                getVideo();
-                getHistory(true);
+                applySizeChange();
                 break;
         }
     }
@@ -2891,7 +3037,7 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
 
     @Override
     public void onItemDelete(History item) {
-        ConfirmDialog.create().message(R.string.elder_confirm_delete_history).callback(() -> deleteHistory(item)).show(this);
+        ConfirmDialog.create().positiveFocus().message(R.string.elder_confirm_delete_history).callback(() -> deleteHistory(item)).show(this);
     }
 
     private void deleteHistory(History item) {
@@ -3043,10 +3189,13 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 && mPausedAt > 0 && SystemClock.elapsedRealtime() - mPausedAt >= QUICK_RESUME_REDRIVE_MS) {
             awaitBootDirect();
         }
-        // R174：启动 / 回到首页时挂一次静默检查；若已拿到新版本，这里补弹（播放中错过的那次）。
+        // R174/R179：启动 / 回到首页先挂一轮检查，之后由 runUpdateCheck 每 30 分钟续排；
+        //   若期间已拿到新版本，这里补弹（播放中错过的那次）。
         UpdateState.addListener(mUpdateListener);
         App.post(mUpdateCheck, UPDATE_CHECK_DELAY);
         maybePromptUpdate();
+        // R180：尺寸事件在设置页停留期间处理，回到首页后再把焦点送回原卡片
+        restorePendingFocus();
     }
 
     @Override

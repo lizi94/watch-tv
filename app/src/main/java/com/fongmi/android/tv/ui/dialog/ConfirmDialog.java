@@ -24,11 +24,14 @@ public class ConfirmDialog extends BaseAlertDialog {
 
     private static final String KEY_MESSAGE = "message";
     private static final String KEY_MESSAGE_TEXT = "messageText";
+    private static final String KEY_POSITIVE_FOCUS = "positiveFocus";
 
     private DialogConfirmBinding binding;
     private Runnable callback;
     private int message;
     private CharSequence messageText;
+    /** 电视端默认焦点是否改落「确定」（仅单条删除这类已明确指向对象后的确认使用）。 */
+    private boolean positiveFocus;
 
     public static ConfirmDialog create() {
         return new ConfirmDialog();
@@ -60,10 +63,25 @@ public class ConfirmDialog extends BaseAlertDialog {
         return this;
     }
 
+    /**
+     * 电视端默认焦点改落「确定」（R179）。
+     *
+     * <p>长按卡片出现删除图标后，再按 OK 会弹出本确认框；原先电视端一律把默认焦点放在「取消」，
+     * 老人顺着连按 OK 只会关掉弹窗，表现为「点了删不掉」。单条删除时用户已明确指向该条，
+     * 这里把默认焦点改到「确定」，按 OK 即确认。清空全部等批量/全局危险操作<b>不调用</b>本方法，
+     * 仍保持默认焦点「取消」。</p>
+     */
+    public ConfirmDialog positiveFocus() {
+        this.positiveFocus = true;
+        persist(KEY_POSITIVE_FOCUS, true);
+        return this;
+    }
+
     @Override
     protected void restoreArguments() {
         message = persistedInt(KEY_MESSAGE, message);
         messageText = persistedText(KEY_MESSAGE_TEXT, messageText);
+        positiveFocus = persistedBoolean(KEY_POSITIVE_FOCUS, false);
     }
 
     public void show(FragmentActivity activity) {
@@ -108,8 +126,9 @@ public class ConfirmDialog extends BaseAlertDialog {
         //   Util.isLeanback() 的前缀匹配（全树唯一判定入口）。
         if (!Util.isLeanback()) return;
         setWidth(0.45f);
-        // 适老化：默认焦点落在「取消」。确认类操作多为删除 / 清空等不可逆行为，
-        // 老人连按 OK 时不应直接命中危险项，必须主动按右键才能移到「确定」。
-        binding.cancel.requestFocus();
+        // 适老化：
+        //   · 默认焦点落在「取消」：清空全部 / 批量删除 / 恢复默认等不可逆操作，连按 OK 不应直接命中危险项；
+        //   · 单条删除（positiveFocus()）默认焦点落「确定」：用户已长按选中具体一条，按 OK 即确认删除。
+        (positiveFocus ? binding.positive : binding.cancel).requestFocus();
     }
 }

@@ -15,7 +15,6 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.databinding.ActivityElderSettingsBinding;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
-import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.dialog.ConfirmDialog;
@@ -24,14 +23,14 @@ import com.fongmi.android.tv.utils.ElderLock;
 import com.fongmi.android.tv.utils.ElderMode;
 import com.fongmi.android.tv.utils.LauncherCapability;
 import com.fongmi.android.tv.utils.Notify;
-import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.SoundFx;
 
 /**
  * 长辈设置（电视版）：适老化相关设置的<b>唯一入口</b>，设置页只保留一行跳转。
  *
  * <p>页内按四组排布：锁定（一键锁定，跳转 {@link ElderLockActivity}）／播放（点播自动全屏、
- * 退出自动续播、按键音、首页快速搜索、自动跳过网盘源）／显示（字号大小、图片尺寸）／数据（恢复默认设置）。</p>
+ * 退出自动续播、按键音、首页快速搜索、自动跳过网盘源）／显示（字号大小；R181 起海报尺寸由字号档位派生，
+ * 不再单独设置）／数据（恢复默认设置）。</p>
  *
  * <p>命名统一走 {@code elder_setting_*} 文案，不再借用通用设置项的字符串，
  * 避免改动长辈文案时误伤普通用户的设置页。</p>
@@ -39,7 +38,6 @@ import com.fongmi.android.tv.utils.SoundFx;
 public class ElderSettingsActivity extends BaseActivity {
 
     private ActivityElderSettingsBinding mBinding;
-    private String[] size;
 
     public static void start(Activity activity) {
         activity.startActivity(new Intent(activity, ElderSettingsActivity.class));
@@ -68,7 +66,6 @@ public class ElderSettingsActivity extends BaseActivity {
         mBinding.blockThird.setOnClickListener(this::setBlockThird);
         mBinding.siteManage.setOnClickListener(this::onSiteManage);
         mBinding.font.setOnClickListener(this::onFont);
-        mBinding.size.setOnClickListener(this::setSize);
         mBinding.restore.setOnClickListener(this::onRestore);
     }
 
@@ -94,7 +91,6 @@ public class ElderSettingsActivity extends BaseActivity {
         // 设置行右侧只放计数（行标题已经是「站源管理」，再写「已启用」会重复）
         mBinding.siteManageText.setText(getString(R.string.site_manage_count_short, SiteVisibility.countEnabled(VodConfig.get().getRawSites()), VodConfig.get().getRawSites().size()));
         mBinding.fontText.setText(getFontName());
-        mBinding.sizeText.setText((size = ResUtil.getStringArray(R.array.select_size))[PlayerSetting.getSize()]);
         refreshSelfCheck();
     }
 
@@ -213,20 +209,13 @@ public class ElderSettingsActivity extends BaseActivity {
     /**
      * 全局字号大小：循环 标准→大→特大→超大→极大→标准。
      * 档位系数作用于全局 density/scaledDensity，文字、按钮、边框、圆角、间距等比缩放。
-     * 切换后重建当前页让新倍率立即生效；其余页面下次打开自动应用。
+     * R181：电视端海报尺寸已并入本档位（字号 0..4 → 列数 7/6/5/4/3），这是唯一的显示档位开关。
+     * 切换后重建当前页让新倍率立即生效；其余页面回前台时按字号变化自动重建/重排。
      */
     private void onFont(View view) {
         Setting.putFontSize((Setting.getFontSize() + 1) % 5);
         refresh();
         recreate();
-    }
-
-    /** 图片尺寸：循环切换列表卡片大小。 */
-    private void setSize(View view) {
-        int index = (PlayerSetting.getSize() + 1) % size.length;
-        mBinding.sizeText.setText(size[index]);
-        PlayerSetting.putSize(index);
-        RefreshEvent.size();
     }
 
     private void onRestore(View view) {
@@ -259,14 +248,13 @@ public class ElderSettingsActivity extends BaseActivity {
         ElderMode.restoreDefault();
         ElderLock.clear();
         Notify.show(R.string.elder_setting_restore_done);
-        // 字号档位与图片尺寸都可能被重置：重建本页让新倍率/新档位立即生效，
+        // 字号档位被重置（电视端海报尺寸由字号派生）：重建本页让新倍率/新列数立即生效，
         // 并重新加载配置、广播刷新，让首页与历史页同步到默认外观。
         recreate();
         initConfig();
         // ⚠ 顺序有讲究：size() 必须是「尺寸类」事件（getVideo + getHistory(renew=true)，
         // 重建 presenter 让新列数生效），home()/history() 只刷内容不换 presenter。
-        // 恢复默认可能把图片尺寸从「大」打回「中」，少发 size() 会让首页「最近观看」行的封面
-        // 一直停在旧档位，直到下次冷启动。
+        // 恢复默认把字号打回「标准」→ 海报同步回到 7 列；发 size() 让后台存活的列表页也按默认列数重排。
         RefreshEvent.size();
         RefreshEvent.home();
         RefreshEvent.history();

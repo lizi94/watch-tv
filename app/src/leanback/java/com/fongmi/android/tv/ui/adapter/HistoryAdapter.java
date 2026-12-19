@@ -27,7 +27,6 @@ import java.util.stream.Collectors;
 public class HistoryAdapter extends BaseDiffAdapter<History, HistoryAdapter.ViewHolder> {
 
     private final OnClickListener listener;
-    private int width, height;
     private boolean selectMode;
     private final Set<String> selected;
 
@@ -91,12 +90,17 @@ public class HistoryAdapter extends BaseDiffAdapter<History, HistoryAdapter.View
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        // 只创建 Holder；尺寸在每次 onBindViewHolder 按当前「海报尺寸」档位重算（R180），
+        // 这样切换尺寸后的原地刷新与 RecycledViewPool 复用旧 Holder 都不会残留旧尺寸。
+        return new ViewHolder(AdapterVodBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         // 封面尺寸与首页分类 / 搜索结果 / 「最近观看」共用 Product.getSpec（Activity 侧 density），
-        // 每次创建 holder 时按当前「图片尺寸」档位重算、不做「只算一次」的缓存。
-        int[] size = Product.getSpec(parent.getContext(), Style.rect());
-        width = size[0];
-        height = size[1];
-        ViewHolder holder = new ViewHolder(AdapterVodBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+        // 每次绑定都重算，不做字段缓存。
+        int[] size = Product.getSpec(holder.itemView.getContext(), Style.rect());
+        int width = size[0], height = size[1];
         holder.binding.getRoot().getLayoutParams().width = width;
         holder.binding.image.getLayoutParams().height = height;
         // 封面文字跟随封面宽度并叠加字号档位增益（CoverText）：档位越高字越大，图文比例恒定
@@ -106,11 +110,6 @@ public class HistoryAdapter extends BaseDiffAdapter<History, HistoryAdapter.View
         holder.binding.remark.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
         // 角标超长兜底：框在封面宽度内，不溢到相邻列（常规短角标不触发）
         CoverText.clamp(holder.binding.remark, holder.binding.site, width);
-        return holder;
-    }
-
-    @Override
-    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         History item = getItem(position);
         holder.itemView.setOnClickListener(view -> listener.onItemClick(item));
         holder.binding.name.setText(item.getVodName());

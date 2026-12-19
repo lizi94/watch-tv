@@ -49,7 +49,8 @@ public class ElderMode {
      *   <li>{@code index_quick_search} —— 首页快速搜索（index 站源点击是否跳搜索）；</li>
      *   <li>{@code elder_key_sound} —— 按键音；</li>
      *   <li>{@code elder_font_size} —— 字号档位；</li>
-     *   <li>{@code size} —— 图片尺寸（决定首页 / 分类页的列数与卡片大小）；</li>
+     *   <li>{@code size} —— 手机端图片尺寸（4 档）；电视端 R181 起海报尺寸/列数由 {@code elder_font_size} 派生
+     *       （7/6/5/4/3 列），不读不写本键；保留清理以便手机端与回滚一致；</li>
      *   <li>{@code elder_nav_live} —— 手机版底部导航「直播」入口（电视版不读，登记以保持双端口径一致）；</li>
      * </ul>
      *
@@ -84,8 +85,8 @@ public class ElderMode {
     /**
      * 把改版引入的设置项全部恢复为出厂默认，其余偏好（含数据源配置与上游原生设置）原样保留。
      *
-     * <p>调用后需重新加载配置并刷新界面：字号档位（{@code elder_font_size}）与图片尺寸
-     * （{@code size}）都会改变布局，调用方（长辈设置页）负责 {@code initConfig()} 与广播刷新。</p>
+     * <p>调用后需重新加载配置并刷新界面：字号档位（{@code elder_font_size}，电视端海报列数随它派生）
+     * 与手机端图片尺寸（{@code size}）都会改变布局，调用方（长辈设置页）负责 {@code initConfig()} 与广播刷新。</p>
      */
     public static void restoreDefault() {
         SharedPreferences prefers = Prefers.getPrefers();

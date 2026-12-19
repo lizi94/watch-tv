@@ -42,23 +42,23 @@ public class VodPresenter extends Presenter {
     @NonNull
     @Override
     public Presenter.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent) {
-        // 尺寸在每次创建 holder 时按当前「图片尺寸」档位重算，不在构造期缓存。
-        // ⛔ 原因：presenter 是页面级复用的（见 HomeActivity#vodPresenter），而首页在档位变化时
-        // 不重建 Activity（autoRecreateOnSizeChange 返回 false，只走 RefreshEvent.SIZE）。
-        // 构造期算一次 + final 缓存的老写法，会让这一行永远停在旧尺寸 —— 用户把「图片尺寸」
-        // 调大或调小，分类与推荐列表毫无变化。Product.getSpec 是纯算术
-        // （一次 getDisplayMetrics + 几次乘法），每个 holder 算一次的开销可忽略。
-        int[] size = Product.getSpec(parent.getContext(), style);
+        // 只负责创建 Holder；尺寸在 onBindViewHolder 按当前档位重算（R180）。
+        // 原先只在创建时算一次，RecyclerView 复用旧 Holder（或首页就地重排后从池里取回）时
+        // 会保留旧宽高/旧字号 —— 这就是「换了海报尺寸列表不刷新」的直接原因。
         return switch (style.getViewType()) {
             case ViewType.LIST -> new VodListHolder(AdapterVodListBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false), listener);
-            case ViewType.OVAL -> new VodOvalHolder(AdapterVodOvalBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false), listener).size(size);
-            default -> new VodRectHolder(AdapterVodRectBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false), listener).size(size);
+            case ViewType.OVAL -> new VodOvalHolder(AdapterVodOvalBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false), listener);
+            default -> new VodRectHolder(AdapterVodRectBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false), listener);
         };
     }
 
     @Override
     public void onBindViewHolder(@NonNull Presenter.ViewHolder viewHolder, Object object) {
-        ((BaseVodHolder) viewHolder).initView((Vod) object);
+        BaseVodHolder holder = (BaseVodHolder) viewHolder;
+        // 每次绑定都按当前「海报尺寸」档位重算：Home 不重建 Activity 时会就地重排 + 复用 Holder，
+        // 这里重算后 RecycledViewPool 里的旧 Holder 也会立刻变成新尺寸；Product.getSpec 是纯算术，开销可忽略。
+        holder.size(Product.getSpec(holder.view.getContext(), style));
+        holder.initView((Vod) object);
     }
 
     @Override

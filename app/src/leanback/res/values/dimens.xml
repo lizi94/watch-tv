@@ -74,18 +74,16 @@
          与 adapter_group / adapter_channel / adapter_epg_data 里的 android:textSize 引用<b>同一批令牌</b>：
          改字号只需改这一处，列宽会自动跟随，绝不会再出现「字号放大、列宽还按旧字号算 → 文字被裁」。
 
-         ⚠ **四个值的标称值一律取上游原值**（分组 16 / 频道 16 / 节目名 16 / 节目时间 14）：
-             ① 三列同处一个浮层，字号必须互成比例 —— 曾把分组/频道放大到 22sp 而节目单留 16sp，
-                同一浮层里两组文字大小差 37.5%，观感割裂；
-             ② 分组列只占屏宽 12%，22sp 在档位 4（×2.0）下实际 44sp，一屏只剩 4~5 个字，
-                台组名被 marquee 裁得读不出来。
-           缩放交给「字号档位」：标称 16sp 在档位 0（×1.2）渲染为 19.2sp、档位 4（×2.0）为 32sp，
-           即**上游标称 × 档位倍率** 的无损等比放大 —— 绝不把档位倍率预先乘进令牌值
-           （那会导致档位切换时二次放大、比例失真）。 ==== -->
-    <dimen name="ag_live_group_text">16sp</dimen>
-    <dimen name="ag_live_channel_text">16sp</dimen>
-    <dimen name="ag_live_epg_title">16sp</dimen>
-    <dimen name="ag_live_epg_time">14sp</dimen>
+         ⚠ R179：基准值整体上调（分组 16→20 / 频道 16→22 / 节目名 16→22 / 节目时间 14→18）：
+             电视端直播选台的字偏小，尤其在大屏上老人反馈看不清；三列宽度仍固定 12% / 36% / 52%
+             （LiveActivity.applyColumnWidths 不改），只放大文字本身。
+           缩放仍交给「字号档位」：标称值 × 档位倍率（×1.2 ~ ×2.0）等比放大，
+           即 **sp 令牌 × 档位倍率** 的无损缩放 —— 绝不把档位倍率预先乘进令牌值，也绝不改成 dp/px
+           （否则档位切换时不再缩放、或二次放大比例失真）。四个值保持同一浮层内的字号梯度。 ==== -->
+    <dimen name="ag_live_group_text">20sp</dimen>
+    <dimen name="ag_live_channel_text">22sp</dimen>
+    <dimen name="ag_live_epg_title">22sp</dimen>
+    <dimen name="ag_live_epg_time">18sp</dimen>
 
     <!-- ==== 播放浮层提示条（live / vod / cast 三处同构）====
          上游 2026 版把提示条从「画面正中」挪到「顶部居中」：居中会压住画面主体，

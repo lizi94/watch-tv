@@ -250,7 +250,7 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
     private void onLiveParsed(Live live) {
         mViewModel.parseXml(live);
         setGroup(live);
-        setWidth(live);
+        applyColumnWidths();
     }
 
     private void onPlaybackObserved(PlaybackResult<LivePlayRequest> result) {
@@ -308,77 +308,146 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
         return getResources().getDimension(resId);
     }
 
-    /** 分组列：先按真实字号算出「最长的台组名」所需宽度，再统一分配三列宽度。 */
-    private void setWidth(Live live) {
-        float text = liveTextPx(R.dimen.ag_live_group_text);
-        if (live.getWidth() == 0) for (Group item : live.getGroups()) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidthPx(item.getName(), text)));
-        applyColumnWidths();
-    }
-
-    /** 频道列：按行的真实布局逐项测量「频道号 + 间距 + (台标 + 间距) + 台名」，再统一分配三列宽度。
-     *
-     *  <p>测量必须与渲染完全同源：字号走 {@link #liveTextPx}（hack 密度）、间距与台标走
-     *  {@code getResources().getDimension()}（与布局同一批 ag_* 令牌、同一 hack 密度）。
-     *  之前台标用 {@code ResUtil.dp2px(60)}（未 hack 的系统密度）、行内容按「号码+台名」拼串量，
-     *  既漏掉数字与台标之间、台标与台名之间的 {@code ag_space_3} 间距，又把台标按系统密度少算 ——
-     *  在字号档位/大屏补偿下列宽系统性小于真实渲染，台名被 marquee 裁成 2~4 个字。</p> */
-    private Group setWidth(Group group) {
-        if (group.isKeep()) group.setWidth(0);
-        float text = liveTextPx(R.dimen.ag_live_channel_text);
-        float margin = getResources().getDimension(R.dimen.ag_space_3);
-        float logoW = getResources().getDimension(R.dimen.ag_icon_48);
-        if (group.getWidth() == 0) for (Channel item : group.getChannel()) {
-            float row = ResUtil.getTextWidthPx(item.getNumber(), text) + margin;
-            if (!item.getLogo().isEmpty()) row += logoW + margin;
-            row += ResUtil.getTextWidthPx(item.getName(), text);
-            group.setWidth(Math.max(group.getWidth(), Math.round(row)));
-        }
-        applyColumnWidths();
-        return group;
-    }
-
-    /** 节目单列：先按真实字号算出「最长的节目名」所需宽度，再统一分配三列宽度。 */
-    private void setWidth(Epg epg) {
-        if (epg.getList().isEmpty()) return;
-        float titlePx = liveTextPx(R.dimen.ag_live_epg_title);
-        if (epg.getWidth() == 0) for (EpgData item : epg.getList()) epg.setWidth(Math.max(epg.getWidth(), ResUtil.getTextWidthPx(item.getTitle(), titlePx)));
-        mEpg = epg;
-        applyColumnWidths();
-    }
-
     /**
-     * 统一计算并下发三列（分组 / 频道 / 节目单）的宽度。
+     * 统一计算并下发三列（分组 / 频道 / 节目单）的宽度（R180：基准不动，按内容借位）。
      *
-     * <p><b>实现口径（2026-10-15 定案，注释以此为准）</b>：三列<b>无条件</b>按真实物理屏宽的固定比例分配
-     * —— 分组 12% / 频道 36% / 节目单 52%（absorb 剩余），合计恒等于 100% 屏宽。
-     * 比例固定的原因：内容测量（{@code ResUtil.getTextWidthPx} + {@code liveTextPx()}）走的是
-     * 「字号档位 × 大屏补偿」的 hack 密度，与 layout 的 px 不同空间，据此算出的列宽会<b>系统性偏窄</b>，
-     * 文字被裁到 4 字以内（这正是上游 {@code screen/4、screen/2} 上限的老毛病）。
-     * 固定比例后任意大屏 / 字号档位都不会溢出，各列在最大字号补偿下仍保有 ≥6 字宽度，
-     * 超长文字交给本列 marquee 滚动完整展示而非截断。</p>
+     * <p><b>为什么改</b>：R179 把频道字号提到 22sp 后，三列仍固定 12% / 36% / 52%，55 吋 1080p
+     * 极大字号下频道列只剩约 7.2 个汉字（含台标），「CCTV-5+体育赛事」这类长台名被裁。
+     * 固定比例无法同时照顾 5 个字号档位与长短台名；本版改为：</p>
+     * <ol>
+     *   <li>每次按当前字号重新测量三列真实需求（与渲染同一套 Activity 资源：字号走
+     *       {@link #liveTextPx}、间距/台标走 {@code getResources().getDimension}），不再把结果缓存进
+     *       {@code Live/Group/Epg#getWidth()} —— 旧实现只在 {@code width==0} 时量一次，对象跨档位复用会残留旧尺寸；</li>
+     *   <li>先保持基准 12% / 36% / 52%：三列需求都不超过基准时原样返回（普通内容观感不变）；</li>
+     *   <li>某列超出基准时，只从「有剩余」的列按剩余量比例借位；若仍放不下（超长内容），
+     *       从分组 10% / 频道 30% / 节目单 30% 的下限出发按额外需求分配，频道封顶 48%，
+     *       余量回补其余列，三列合计恒等于屏宽。</li>
+     * </ol>
      *
-     * <p>入参 {@code g/c/e} 三个内容宽只用于<b>就绪守卫</b>：三列都还没测量出来（{@code 0/0/0}，
-     * 即数据尚未到位）时直接返回，避免用屏宽比例去盖一个还没排版的内容。
-     * 换言之<b>不是</b>「按内容宽下发、只在超屏时才封顶」—— 那条路径已被固定比例取代。</p>
+     * <p>测量宽 = 文本宽 + 列表左右 padding（12dp×2）+ 8dp 安全余量；频道行按真实横向结构
+     * 「序号 + 间距 +（台标 + 间距）+ 台名」累加，节目单取标题/时间两行较大者。</p>
      */
     private void applyColumnWidths() {
         // 屏宽取本页（Activity 侧）metrics：ResUtil.getScreenWidth() 的无参重载走 App.get()，
         // 靠 isLand(App) 判长短边，部分机型的 Application orientation 不同步时返回短边，
         // 三列会一起缩到一半宽度、右侧空出一大块（与「大屏少一列」同源）。
         int screen = ResUtil.getDisplayMetrics(this).widthPixels;
+        if (screen <= 0) return;
         Live live = getHome();
         Group group = mGroup;
         Epg epg = mEpg;
-        int g = live == null ? 0 : live.getWidth();
-        int c = group == null ? 0 : group.getWidth();
-        int e = epg == null || epg.getList().isEmpty() ? 0 : epg.getWidth();
-        if (g == 0 && c == 0 && e == 0) return;
-        int wG = Math.round(screen * 0.12f);
-        int wC = Math.round(screen * 0.36f);
-        int wE = Math.max(0, screen - wG - wC);
-        setWidth(mBinding.group, wG);
-        setWidth(mBinding.channel, wC);
-        setWidth(mBinding.epgData, wE);
+        boolean hasGroup = live != null && !live.getGroups().isEmpty();
+        boolean hasChannel = group != null && !group.getChannel().isEmpty();
+        boolean hasEpg = epg != null && !epg.getList().isEmpty();
+        if (!hasGroup && !hasChannel && !hasEpg) return;
+        float padding = getResources().getDimension(R.dimen.ag_space_3) * 2f;
+        int safety = Math.round(8 * ResUtil.getDisplayMetrics(this).density);
+        int needG = hasGroup ? measureGroup(live, padding, safety) : 0;
+        int needC = hasChannel ? measureChannel(group, padding, safety) : 0;
+        int needE = hasEpg ? measureEpg(epg, padding, safety) : 0;
+        int[] widths = allocateColumns(screen, new int[]{needG, needC, needE});
+        setWidth(mBinding.group, widths[0]);
+        setWidth(mBinding.channel, widths[1]);
+        setWidth(mBinding.epgData, widths[2]);
+    }
+
+    private int measureGroup(Live live, float padding, int safety) {
+        float text = liveTextPx(R.dimen.ag_live_group_text);
+        int max = 0;
+        for (Group item : live.getGroups()) max = Math.max(max, ResUtil.getTextWidthPx(safe(item.getName()), text));
+        return Math.round(max + padding) + safety;
+    }
+
+    private int measureChannel(Group group, float padding, int safety) {
+        float text = liveTextPx(R.dimen.ag_live_channel_text);
+        float margin = getResources().getDimension(R.dimen.ag_space_3);
+        float logoW = getResources().getDimension(R.dimen.ag_icon_48);
+        int max = 0;
+        for (Channel item : group.getChannel()) {
+            float row = ResUtil.getTextWidthPx(item.getNumber(), text) + margin;
+            if (!item.getLogo().isEmpty()) row += logoW + margin;
+            row += ResUtil.getTextWidthPx(item.getShow(), text);
+            max = Math.max(max, Math.round(row));
+        }
+        return Math.round(max + padding) + safety;
+    }
+
+    private int measureEpg(Epg epg, float padding, int safety) {
+        float titlePx = liveTextPx(R.dimen.ag_live_epg_title);
+        float timePx = liveTextPx(R.dimen.ag_live_epg_time);
+        int max = 0;
+        for (EpgData item : epg.getList()) {
+            max = Math.max(max, ResUtil.getTextWidthPx(safe(item.getTitle()), titlePx));
+            max = Math.max(max, ResUtil.getTextWidthPx(safe(item.getTime()), timePx));
+        }
+        return Math.round(max + padding) + safety;
+    }
+
+    /** 三列宽度分配：基准 12/36/52 优先；超出则向有剩余的列借位；overflow 时下限 10/30/30、频道封顶 48%。 */
+    private int[] allocateColumns(int screen, int[] need) {
+        int baseG = Math.round(screen * 0.12f);
+        int baseC = Math.round(screen * 0.36f);
+        int[] base = {baseG, baseC, screen - baseG - baseC};
+        if (need[0] <= base[0] && need[1] <= base[1] && need[2] <= base[2]) return base;
+        int[] floor = {Math.round(screen * 0.10f), Math.round(screen * 0.30f), Math.round(screen * 0.30f)};
+        int[] spare = new int[3];
+        long totalSpare = 0;
+        long excess = 0;
+        for (int i = 0; i < 3; i++) {
+            if (need[i] > base[i]) excess += need[i] - base[i];
+            else spare[i] = Math.max(0, base[i] - Math.max(need[i], floor[i]));
+            totalSpare += spare[i];
+        }
+        if (excess > 0 && excess <= totalSpare) {
+            int[] result = base.clone();
+            long cumulative = 0;
+            int given = 0;
+            for (int i = 0; i < 3; i++) {
+                if (need[i] > base[i]) {
+                    result[i] = need[i];
+                } else if (spare[i] > 0) {
+                    cumulative += spare[i];
+                    int take = (int) (excess * cumulative / totalSpare) - given;
+                    given += take;
+                    result[i] = base[i] - take;
+                }
+            }
+            return result;
+        }
+        int[] result = {floor[0], floor[1], floor[2]};
+        long[] weight = new long[3];
+        long totalWeight = 0;
+        for (int i = 0; i < 3; i++) {
+            weight[i] = Math.max(0, need[i] - floor[i]);
+            totalWeight += weight[i];
+        }
+        if (totalWeight <= 0) return base;
+        int remaining = screen - (result[0] + result[1] + result[2]);
+        int assigned = 0;
+        for (int i = 0; i < 3; i++) {
+            int add = (int) (remaining * weight[i] / totalWeight);
+            result[i] += add;
+            assigned += add;
+        }
+        result[2] += remaining - assigned;
+        int capC = Math.round(screen * 0.48f);
+        if (result[1] > capC) {
+            int cut = result[1] - capC;
+            result[1] = capC;
+            long otherWeight = weight[0] + weight[2];
+            if (otherWeight > 0) {
+                int addG = (int) (cut * weight[0] / otherWeight);
+                result[0] += addG;
+                result[2] += cut - addG;
+            } else {
+                result[2] += cut;
+            }
+        }
+        return result;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value;
     }
 
     private void setWidth(View view, int width) {
@@ -783,7 +852,8 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
         mBinding.widget.name.setMaxEms(hasTitle ? 12 : 48);
         mBinding.widget.play.setText(data.format());
         mLive.onEpgChanged(data);
-        setWidth(epg);
+        mEpg = epg;
+        applyColumnWidths();
     }
 
     private void onXmlParsed(boolean success) {
@@ -870,7 +940,9 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     @Override
     public void renderGroupChannels(Group group) {
-        mChannelAdapter.addAll(setWidth(group).getChannel());
+        mGroup = group;
+        mChannelAdapter.addAll(group.getChannel());
+        applyColumnWidths();
         mBinding.channel.setSelectedPosition(Math.max(group.getPosition(), 0));
     }
 

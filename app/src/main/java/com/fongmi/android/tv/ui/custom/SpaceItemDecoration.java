@@ -11,7 +11,7 @@ import com.fongmi.android.tv.utils.ResUtil;
 public class SpaceItemDecoration extends RecyclerView.ItemDecoration {
 
     private int spacing;
-    private final int spanCount;
+    private int spanCount;
 
     public SpaceItemDecoration(int spacing) {
         this(-1, spacing);
@@ -40,6 +40,19 @@ public class SpaceItemDecoration extends RecyclerView.ItemDecoration {
         SpaceItemDecoration decoration = new SpaceItemDecoration(spanCount, 0);
         decoration.spacing = Math.max(0, spacingPx);
         return decoration;
+    }
+
+    /**
+     * 更新列数（R180）：海报尺寸档位切换后，网格列数与间距共用同一份 spanCount，
+     * 装饰器必须跟着更新，否则列位移仍按旧列数计算，会出现行首/行尾错位。
+     *
+     * @return true 表示列数确实变了，调用方需要 invalidateItemDecorations()
+     */
+    public boolean setSpanCount(int spanCount) {
+        int value = Math.max(0, spanCount);
+        if (this.spanCount == value) return false;
+        this.spanCount = value;
+        return true;
     }
 
     /**

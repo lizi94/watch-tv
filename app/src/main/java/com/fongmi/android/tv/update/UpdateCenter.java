@@ -11,6 +11,8 @@ import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.net.OkHttp;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
  * 版本检查：拉 GitHub Releases 列表 → 挑出「属于本变体」的最新一条 → 与本地 versionCode 比较。
  *
@@ -32,8 +34,11 @@ public class UpdateCenter {
 
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=30";
 
-    /** 本次进程是否已经做过一次启动自动检查（进程被杀后自然复位）。 */
-    private static volatile boolean autoChecked;
+    /**
+     * 启动/轮询自动检查的并发锁（R179）：避免前一次网络请求未返回时下一轮又叠进来。
+     * 检查完成后即释放；请求失败、无新版本都不写 {@link UpdateState}（静默，不弄脏设置页）。
+     */
+    private static final AtomicBoolean autoChecking = new AtomicBoolean(false);
 
     /** 加速前缀（与 {@link Mirror} 里的节点同源，这里只取最能穿透的 3 个做 JSON 兜底）。 */
     private static final String[] API_MIRRORS = {
@@ -93,25 +98,39 @@ public class UpdateCenter {
      * 启动时自动检查若也写状态，用户随后打开设置会看到「检查失败 / 已是最新」——
      * 那是他根本没按过按钮的一次检查，属于把界面带脏。失败与「已是最新」在这里一律静默。</p>
      *
-     * <p>每次进程启动只尝试一次：成功后置 {@code autoChecked}；离线时不置位，
-     * 等回到首页再次触发（<code>HomeActivity</code> 会在 onResume 补一次）。</p>
+     * <p>R179：不再「每次进程只查一次」—— 由首页在启动 8 秒后首查、此后每 30 分钟轮询一次
+     * （前台期间；<code>HomeActivity</code> 在 onResume 重排、onPause 撤销）。本方法自带并发锁
+     * {@code autoChecking}，离线 / 检查中 / 下载中 / 已下载时静默跳过。</p>
      */
     public static void autoCheck() {
-        if (autoChecked) return;
         if (!NetAwait.isOnline()) return;
         int phase = UpdateState.getPhase();
-        if (phase == UpdateState.PHASE_AVAILABLE || phase == UpdateState.PHASE_CHECKING
-                || phase == UpdateState.PHASE_DOWNLOADING || phase == UpdateState.PHASE_DOWNLOADED) return;
-        autoChecked = true;
+        if (phase == UpdateState.PHASE_CHECKING || phase == UpdateState.PHASE_DOWNLOADING
+                || phase == UpdateState.PHASE_DOWNLOADED) return;
+        if (!autoChecking.compareAndSet(false, true)) return;
         Task.submit(() -> {
-            UpdateInfo found = null;
-            for (String url : sources()) {
-                String body = OkHttp.string(url);
-                if (TextUtils.isEmpty(body)) continue;
-                found = pick(body);
-                if (found != null) break;
+            try {
+                UpdateInfo found = null;
+                for (String url : sources()) {
+                    String body = OkHttp.string(url);
+                    if (TextUtils.isEmpty(body)) continue;
+                    found = pick(body);
+                    if (found != null) break;
+                }
+                if (found == null || !found.isNewer()) return;
+                // R179：已有「同版本或更高版本」的 AVAILABLE 时不重复写状态（不重复打扰界面）；
+                // 轮询到更高版本才覆盖，让首页按新 versionCode 立即再弹一次。
+                if (UpdateState.getPhase() == UpdateState.PHASE_AVAILABLE) {
+                    UpdateInfo current = UpdateState.getInfo();
+                    if (current != null && current.versionCode() >= found.versionCode()) return;
+                }
+                int nowPhase = UpdateState.getPhase();
+                if (nowPhase == UpdateState.PHASE_CHECKING || nowPhase == UpdateState.PHASE_DOWNLOADING
+                        || nowPhase == UpdateState.PHASE_DOWNLOADED) return;
+                UpdateState.available(found);
+            } finally {
+                autoChecking.set(false);
             }
-            if (found != null && found.isNewer()) UpdateState.available(found);
         });
     }
 

@@ -38,8 +38,10 @@ android {
         // R174：随标准版升 6.7.5（两树恒差 1）。
         // R176：更换应用包名为 com.watchtv.tv，随标准/自启两树同步升版（两树恒差 1）。
         // R177：设置域新增「提交建议」入口（非破坏性改动），随标准/自启两树同步升版（两树恒差 1）。
-        versionCode 679
-        versionName "6.7.9"
+        // R179（本地归档，未上线）：随标准版升 6.8.1（两树恒差 1）：最近观看删除链路 + 封面字号曲线 +
+        //   直播选台字号 + 默认海报尺寸（电视小/手机大）+ 双端启动后 30 分钟轮询检查更新。
+        versionCode 681
+        versionName "6.8.1"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

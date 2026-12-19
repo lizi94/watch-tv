@@ -334,7 +334,7 @@ public class Setting {
      *
      * <p>档位系数作用在全局 density 与 scaledDensity 上，文字、按钮、边框、
      * 圆角、间距等全部 dp/sp 元素（含提示文字）等比缩放、比例不变
-     * （见 BaseActivity#hackResources）。手机版不读取本项。</p>
+     * （见 BaseActivity#hackResources）。电视端海报尺寸/列数也由本档位派生（R181）；手机版不读取本项。</p>
      */
     public static int getFontSize() {
         return Prefers.getInt("elder_font_size", 0);

@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.presenter;
 
+import android.content.Context;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -45,11 +46,11 @@ public class HistoryPresenter extends Presenter {
      * 于是档位越高，本行的左右边距相对越被压缩 —— 封面比分类/搜索那行更宽、更靠左，
      * 与 {@code adapter_vod_rect} 的卡片对不齐（同一个「两个 density 域」坑的残留副本）。</p>
      *
-     * <p>尺寸<b>每次创建 holder 时重算、不在字段里缓存</b>：与 {@code VodPresenter} 同一模式，
+     * <p>尺寸<b>每次绑定 holder 时重算、不在字段里缓存</b>：与 {@code VodPresenter} 同一模式，
      * 避免「档位变了但 presenter 被复用」时尺寸不失效（首页在档位变化时不重建 Activity）。</p>
      */
-    private int[] spec(ViewGroup parent) {
-        return Product.getSpec(parent.getContext(), Style.rect());
+    private int[] spec(Context context) {
+        return Product.getSpec(context, Style.rect());
     }
 
     public boolean isDelete() {
@@ -71,7 +72,7 @@ public class HistoryPresenter extends Presenter {
     @NonNull
     @Override
     public Presenter.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent) {
-        return new ViewHolder(AdapterVodBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false)).size(spec(parent));
+        return new ViewHolder(AdapterVodBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
     }
 
     @Override
@@ -83,11 +84,16 @@ public class HistoryPresenter extends Presenter {
         // 与 History#isSameContent（同文件已用 Objects.equals）同口径。
         boolean same = Objects.equals(item.getVodName(), item.getVodRemarks());
         ViewHolder holder = (ViewHolder) viewHolder;
+        // 每次绑定按当前「海报尺寸」档位重算；首页海报尺寸变化时不重建 Activity，靠这里刷新
+        holder.size(spec(holder.view.getContext()));
         setClickListener(holder.view, item);
         holder.binding.name.setText(item.getVodName());
         holder.binding.site.setText(item.getSiteName());
         holder.binding.remark.setText(item.getVodRemarks());
         holder.binding.site.setVisibility(item.getSiteVisible());
+        // R179：删除图标只是状态遮罩，不单独消费点击/焦点；点击一律交给整张卡片
+        holder.binding.delete.setFocusable(false);
+        holder.binding.delete.setClickable(false);
         holder.binding.delete.setVisibility(!delete ? View.GONE : View.VISIBLE);
         holder.binding.remark.setVisibility(delete || same ? View.GONE : View.VISIBLE);
         // 锁定解码尺寸到封面实际显示大小（详见 ImgUtil 带尺寸重载说明）

@@ -25,6 +25,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Collect;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.databinding.ActivityCollectBinding;
+import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.adapter.CollectAdapter;
@@ -38,6 +39,9 @@ import com.google.gson.reflect.TypeToken;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
 
 public class CollectActivity extends BaseActivity {
 
@@ -181,6 +185,19 @@ public class CollectActivity extends BaseActivity {
     protected void onBackInvoked() {
         mViewModel.stopSearch();
         super.onBackInvoked();
+    }
+
+    /**
+     * R180：海报尺寸变化 → 就地重排各站源结果页（不重新搜索、不重建 Activity）。
+     */
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onRefreshEvent(RefreshEvent event) {
+        if (event.getType() != RefreshEvent.Type.SIZE) return;
+        if (isFinishing() || isDestroyed() || mBinding == null) return;
+        markSizeApplied();
+        for (Fragment fragment : getSupportFragmentManager().getFragments()) {
+            if (fragment instanceof CollectFragment cf) cf.applySizeChange();
+        }
     }
 
     class PageAdapter extends FragmentStatePagerAdapter {

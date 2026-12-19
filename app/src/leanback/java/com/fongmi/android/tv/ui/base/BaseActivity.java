@@ -62,7 +62,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     /** 本页创建时的字号倍率：用于回前台时检测「字号档位是否已变」，变了就重建以应用新倍率。 */
     private float scaleOnCreate = 1f;
 
-    /** 本页创建时的图片尺寸档位：用于回前台时检测「图片尺寸是否已变」，变了就重建以应用新列数。 */
+    /** 本页创建时的海报档位：电视端由字号档位派生，回前台检测到字号变化（档位随之变化）时重建应用新列数。 */
     private int sizeOnCreate;
 
     /** 全局焦点监听：电视遥控器导航移动焦点时给出短促滴声反馈（适老化操作反馈音）。 */
@@ -88,7 +88,8 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 字号档位 / 图片尺寸在别处（长辈设置页）切换后，回到前台的页面重建以应用新的全局倍率 / 新列数。
+        // 字号档位在长辈设置页切换后，回到前台的页面重建以应用新的全局倍率；
+        // 电视端海报列数/尺寸由字号派生（R181），随同一次重建一起更新。
         // 播放页覆写 autoRecreateOnFontChange() / autoRecreateOnSizeChange() 为 false，不重建以免打断播放；
         // 电视首页只覆写 autoRecreateOnSizeChange()（它自己响应 RefreshEvent.SIZE，重建只会白丢焦点与滚动位置），
         // **字号这一项不覆写** —— hackResources 只在 Activity 创建时生效，不重建就换不了倍率。
@@ -128,20 +129,28 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     /**
-     * 图片尺寸档位变化后是否自动重建本页以应用新列数（默认 true）。
+     * R180：列表页已通过 {@code RefreshEvent.SIZE} 就地完成重排后，把基线同步为当前海报档位，
+     * 让随后的 {@link #onResume()} 不再把整页 {@code recreate()}（否则会闪白、重查并丢掉刚恢复的焦点/滚动位）。
+     */
+    protected void markSizeApplied() {
+        sizeOnCreate = PlayerSetting.getSize();
+    }
+
+    /**
+     * 图片尺寸档位变化后是否自动重建本页以应用新列数（默认 true，兜底）。
      *
-     * <p>与 {@link #autoRecreateOnFontChange()} 同一机制：图片尺寸在长辈设置页被切换后，
-     * 回前台时按需重建。<b>列数</b>（{@code GridLayoutManager} 的 spanCount、
-     * {@code SpaceItemDecoration} 的 spanCount、{@code Lists.partition} 的分组长度）由
-     * {@code Product#getColumn()}（← {@link PlayerSetting#getSize()}）在 {@code initView} 期定下，
-     * 已 inflate 的列表不会自己改列数 —— 所以必须重建。</p>
+     * <p>与 {@link #autoRecreateOnFontChange()} 同一机制：回前台时按需重建。<b>列数</b>
+     * （{@code GridLayoutManager} 的 spanCount、{@code SpaceItemDecoration} 的 spanCount、
+     * {@code Lists.partition} 的分组长度）由 {@code Product#getColumn()}（← {@link PlayerSetting#getSize()}）
+     * 决定。R181 起电视端 {@link PlayerSetting#getSize()} 直接由字号档位派生（7/6/5/4/3 列），不再有独立海报开关；
+     * 改字号时本页也会因字号倍率变化而重建。R180 的 {@code RefreshEvent.SIZE} 就地重排（首页 / 历史 /
+     * 收藏 / 搜索结果页）保留作为恢复默认等派发场景的兜底。</p>
      *
-     * <p>注意<b>封面尺寸</b>（{@code Product#getSpec}）已经不靠重建兜底了：presenter / adapter
-     * 改成在每次 {@code onCreateViewHolder} 时按当前档位重算（见 {@code VodPresenter}）。
-     * 但「每行几列」变了必须重新 group 数据，重建仍是唯一正确的做法。</p>
+     * <p>封面尺寸（{@code Product#getSpec}）由 presenter / adapter 在每次
+     * {@code onBindViewHolder} 按当前档位重算（见 {@code VodPresenter}），不再依赖创建 Holder 时算一次。</p>
      *
      * <p>播放页覆写为 false 以免打断播放；电视首页覆写为 false —— 它自己响应
-     * {@code RefreshEvent.SIZE}（重建推荐区与「最近观看」行），再重建一次只会白丢焦点与滚动位置。</p>
+     * {@code RefreshEvent.SIZE} 就地重排推荐区与「最近观看」行，再重建一次只会白丢焦点与滚动位置。</p>
      *
      * <p>⚠ 电视首页<b>只</b>覆写本方法，<b>不</b>覆写 {@link #autoRecreateOnFontChange()}：
      * 字号倍率在 {@code hackResources} 里算、只在 Activity 创建时生效，不重建根本换不了。

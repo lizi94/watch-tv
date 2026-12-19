@@ -74,14 +74,14 @@
                 tools:text="20 / 80" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
-        <!-- 3. 字体大小 -->
+        <!-- 3. 字体大小（R181：唯一外观档位开关；海报尺寸/列数由字号档位派生，原「图片尺寸」行已移除） -->
         <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/font"
             style="@style/Ag.ListItem"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/ag_space_4"
-            android:nextFocusDown="@id/size"
+            android:nextFocusDown="@id/full"
             android:orientation="horizontal">
 
             <com.google.android.material.textview.MaterialTextView
@@ -97,31 +97,6 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 tools:text="标准" />
-        </androidx.appcompat.widget.LinearLayoutCompat>
-
-        <!-- 4. 图片尺寸 -->
-        <androidx.appcompat.widget.LinearLayoutCompat
-            android:id="@+id/size"
-            style="@style/Ag.ListItem"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/ag_space_4"
-            android:nextFocusDown="@id/full"
-            android:orientation="horizontal">
-
-            <com.google.android.material.textview.MaterialTextView
-                style="@style/Ag.Text.Body"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/ag_space_4"
-                android:text="@string/elder_setting_size_entry" />
-
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/sizeText"
-                style="@style/Ag.Text.Value"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                tools:text="中" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
         <!-- 5. 点播自动全屏 -->

@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.setting;
 
+import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.utils.Prefers;
 
 public class PlayerSetting {
@@ -12,6 +13,7 @@ public class PlayerSetting {
     /** 档位上限 = {@code R.array.select_scale} 末位（R175 追加第 6 档「原始」后为 5）。 */
     public static final int MAX_SCALE = 5;
     private static final int MIN_SIZE = 0;
+    /** 手机端海报档位上限（0..3）；电视端由字号档位派生 0..4，不走这里。 */
     private static final int MAX_SIZE = 3;
     private static final int MIN_BUFFER = 1;
     private static final int MAX_BUFFER = 10;
@@ -69,9 +71,12 @@ public class PlayerSetting {
     }
 
     public static int getSize() {
-        // 默认「中」档（size=1 → 6 列 3:4 封面）：比旧默认「大」档更协调；
-        // 用户已主动设置过封面大小时尊重用户选择（Prefers 有值）。
-        return Math.clamp(Prefers.getInt("size", 1), MIN_SIZE, MAX_SIZE);
+        // R181：电视端不再有独立的「海报尺寸」档位 —— 海报由全局字号档位唯一派生：
+        //   字号 0..4（标准/大/特大/超大/极大）→ 列数 7/6/5/4/3（Product.getColumn 的 abs(size-7)）。
+        //   电视端不读取也不写入历史 size 键（旧键保留：手机端仍用，回滚旧版也能读回）。
+        if (Util.isLeanback()) return Math.clamp(Setting.getFontSize(), 0, 4);
+        // 手机端保持原有 4 档「海报尺寸」与默认「大」（size=2 → 竖屏 3 列；Prefers 有值则尊重用户选择）。
+        return Math.clamp(Prefers.getInt("size", 2), MIN_SIZE, MAX_SIZE);
     }
 
     public static void putSize(int size) {

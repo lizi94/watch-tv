@@ -14,13 +14,13 @@ public class Product {
     }
 
     /**
-     * 每行封面列数（4~7）。
+     * 每行封面列数（3~7）。
      *
      * <p><b>列数下限保护（必须保留）</b>：列数是「{@code GridLayoutManager} 的 spanCount」与
      * 「{@code SpaceItemDecoration} 的 spanCount」两处的除数，一旦为 0 会直接抛
-     * {@code IllegalArgumentException / ArithmeticException}。档位本身已被
-     * {@link PlayerSetting#getSize()} 夹在 0~3，正常路径恒为 4~7，这里的 {@code Math.max(1, …)}
-     * 只是防「偏好被外部写坏 / 以后加档位」这类非常规输入。</p>
+     * {@code IllegalArgumentException / ArithmeticException}。电视端 {@link PlayerSetting#getSize()}
+     * 由字号档位派生为 0~4（7/6/5/4/3 列），手机端仍为 0~3（4~7 列）；正常路径恒为 3~7，
+     * 这里的 {@code Math.max(1, …)} 只是防「偏好被外部写坏 / 以后加档位」这类非常规输入。</p>
      */
     public static int getColumn() {
         return Math.max(1, Math.abs(PlayerSetting.getSize() - 7));

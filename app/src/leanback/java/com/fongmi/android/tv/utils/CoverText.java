@@ -2,50 +2,72 @@ package com.fongmi.android.tv.utils;
 
 import android.widget.TextView;
 
+import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.Setting;
 
 /**
- * 封面元数据字号曲线（电视版专用）。
+ * 封面元数据字号曲线（电视版专用，R181：单轴 —— 字号档位唯一驱动）。
  *
  * <p><b>改造背景</b>：封面上的标题 / 角标（站名、年份、评分 remark）原先是「封面宽度 × 固定比例」的
  * <b>绝对像素</b>字号，绕过 scaledDensity，因此完全不跟随「字号档位」；更糟的是
  * {@link com.fongmi.android.tv.Product#getSpec} 的行距占位项
  * （{@code dp2px(48) + dp2px(16 × (column - 1))}）随 density 一起放大，
- * 档位越高封面反而越窄 —— 两个力叠加，档位 3 的字号比档位 0 还小约 6%（方向相反）。</p>
+ * 档位越高封面反而越窄。</p>
  *
- * <p><b>曲线</b>：在「封面宽度 × 比例」之上再乘一个档位增益，使字号随档位单调变大：</p>
+ * <p><b>单轴（R181）</b>：电视端「海报尺寸」开关已移除，字号 5 档是唯一显示档位，同一档位同时决定
+ * 全局倍率与海报列数：标准 7 列 / 大 6 列 / 特大 5 列 / 超大 4 列 / 极大 3 列。
+ * 封面字号只按这一根轴推进：</p>
  * <pre>
- *   字号 = 封面宽度 × 比例 × (1 + 进度 × (最大增益 - 1))
- *   进度 = PROGRESS[档位]        // 见下表
+ *   q = 字号档位 / 4              // 标准=0 … 极大=1
+ *   p = PROGRESS[字号档位]        // {0, 1/3, 2/3, 1, 1.2}
+ *   标题 = 封面宽度 × 0.080 × (1 − 0.125q) × (1 + p × (2.10 − 0.18q − 1))
+ *   角标 = 封面宽度 × 0.062 × (1 − 0.130q) × (1 + p × (1.75 − 0.15q − 1))
  * </pre>
  *
- * <p>标题斜率 1.8（老人主要看片名），角标斜率 1.5（顶行角标要与封面宽度博弈，放大过猛会横向溢出）。
- * 前 4 档的进度就是原实现在同一档位上的 {@code (fontScale - 1.2) / 0.6} 取值，
- * <b>所以 0～3 档逐像素等于改造前的值</b>，不存在低档位回归；第 5 档「极大」再进 1.67 个标准步。</p>
+ * <p><b>为什么把极大档进度收到 1.2</b>：3 列封面的宽度已是 7 列的约 2.35 倍，若沿用 R179 的
+ * {@code 5/3} 进度，标题会冲到约 101px（占封面 17.7%）；收到 1.2 后为 84px（14.7%），
+ * 五档递增：「19 → 29 → 42 → 60 → 84px」、角标「15 → 21 → 28 → 39 → 53px」，比例平滑收敛。</p>
  *
- * <p>实测（1920 宽 / 6 列 / 无大屏补偿）：标题 16 → 20 → 24 → 28 → 36px，
- * 角标 13 → 15 → 17 → 19 → 23px。列数越少封面越大、字号随之变大
- * （4 列：标题 25 → 31 → 37 → 43 → 55px），即「跟随图片大小档位」。</p>
+ * <p>实测（55 吋 1080p / 3:4 竖版封面；封面宽 = Product.getSpec 结果）：</p>
+ * <pre>
+ *   档位  列数  封面宽   标题   角标
+ *   标准   7    242px   19px   15px
+ *   大     6    280px   29px   21px
+ *   特大   5    337px   42px   28px
+ *   超大   4    423px   60px   39px
+ *   极大   3    570px   84px   53px
+ * </pre>
+ *
+ * <p>超长标题仍走既有 marquee，角标仍由 {@link #clamp} 框在封面宽度内，不改任何布局 XML。</p>
  */
 public final class CoverText {
 
-    /** 标题字号 ÷ 封面宽度。 */
-    private static final float TITLE_RATIO = 0.055f;
-    /** 角标（站名 / 年份 / 评分 remark）字号 ÷ 封面宽度。 */
-    private static final float SUB_RATIO = 0.045f;
+    /** 标题字号 ÷ 封面宽度（标准 7 列基准）。 */
+    private static final float TITLE_RATIO = 0.080f;
+    /** 角标（站名 / 年份 / 评分 remark）字号 ÷ 封面宽度（标准 7 列基准）。 */
+    private static final float SUB_RATIO = 0.062f;
 
-    /** 标题在最高档位的增益。 */
-    private static final float TITLE_GROW = 1.8f;
-    /** 角标在最高档位的增益。 */
-    private static final float SUB_GROW = 1.5f;
+    /** 字号档位从标准到极大时标题比例的阻尼：0.080 → 0.070。 */
+    private static final float TITLE_RATIO_DAMP = 0.125f;
+    /** 字号档位从标准到极大时角标比例的阻尼：0.062 → 0.054。 */
+    private static final float SUB_RATIO_DAMP = 0.13f;
+
+    /** 标题在极大档的增益（标准基准），随档位阻尼收敛到 1.92。 */
+    private static final float TITLE_GROW = 2.10f;
+    /** 标题增益随档位的阻尼。 */
+    private static final float TITLE_GROW_DAMP = 0.18f;
+    /** 角标在极大档的增益（标准基准），随档位阻尼收敛到 1.60。 */
+    private static final float SUB_GROW = 1.75f;
+    /** 角标增益随档位的阻尼。 */
+    private static final float SUB_GROW_DAMP = 0.15f;
 
     /**
-     * 各字号档位的曲线进度（下标 = {@link Setting#getFontSize()}）。
+     * 各字号档位的曲线进度（下标 = {@link Setting#getFontSize()}，0..4）。
      *
-     * <p>前 4 项刻意写成原实现里各档倍率的 {@code (fontScale - 1.2) / 0.6}，保证与上一版逐位等价；
-     * 第 5 项是新增的「极大」档，再进 1.67 个标准步 —— 老人对封面上字号的感知偏弱，末档特意给足。</p>
+     * <p>前四项沿用 {@code (fontScale − 1.2) / 0.6}（0 / 1/3 / 2/3 / 1）；
+     * 极大档取 1.2（不再用旧版 5/3），与 3 列封面宽度一起收敛，避免最后一档跳升。</p>
      */
-    private static final float[] PROGRESS = {0f, 0.2f / 0.6f, 0.4f / 0.6f, 1f, 5f / 3f};
+    private static final float[] PROGRESS = {0f, 0.2f / 0.6f, 0.4f / 0.6f, 1f, 1.2f};
 
     /** 评分角标自身左右内边距之和（shape_vod_remark 各 4dp）。 */
     private static final int REMARK_CLAMP_DP = 8;
@@ -57,12 +79,14 @@ public final class CoverText {
 
     /** 封面标题字号（px）。 */
     public static int title(int coverWidth) {
-        return px(coverWidth, TITLE_RATIO, TITLE_GROW);
+        float q = poster();
+        return px(coverWidth, TITLE_RATIO * (1f - TITLE_RATIO_DAMP * q), TITLE_GROW - TITLE_GROW_DAMP * q);
     }
 
     /** 封面角标字号（px）：站名 / 年份 / 评分（remark）。 */
     public static int sub(int coverWidth) {
-        return px(coverWidth, SUB_RATIO, SUB_GROW);
+        float q = poster();
+        return px(coverWidth, SUB_RATIO * (1f - SUB_RATIO_DAMP * q), SUB_GROW - SUB_GROW_DAMP * q);
     }
 
     /**
@@ -100,7 +124,12 @@ public final class CoverText {
         return Math.round(coverWidth * ratio * (1f + progress() * (growMax - 1f)));
     }
 
-    /** 档位进度：按下标查表，越界夹取（以后继续加档位也不会越界）。 */
+    /** 单轴档位进度：电视端海报档位由字号档位派生（0..4 → 0..1）。 */
+    private static float poster() {
+        return Math.clamp(PlayerSetting.getSize(), 0, 4) / 4f;
+    }
+
+    /** 字号档位进度：按下标查表，越界夹取（以后继续加档位也不会越界）。 */
     private static float progress() {
         return PROGRESS[Math.clamp(Setting.getFontSize(), 0, PROGRESS.length - 1)];
     }
