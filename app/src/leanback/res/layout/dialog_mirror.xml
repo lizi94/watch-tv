@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 下载源选择弹窗（电视版）。
-     与 dialog_doh.xml 同一套列表做法：CustomRecyclerView + app:maxHeight 限高，
-     超过就滚动。这里额外加了标题与「重新测速」按钮，所以不能用 RecyclerView 直接作根。
-     ⛔ 高度必须由 maxHeight 兜住（不能 wrap_content 无限长）：
-        否则标题+列表+按钮的总高会超过弹窗可用高度，最后那个按钮会被挤出屏幕。
-     延迟三档颜色在 adapter 里按值 setTextColor（复用 ag_* 现有色值），不新建色选择器。 -->
-<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 下载源选择弹窗（电视版）。R183：DialogPanel 根，标题/说明固定，列表 = 唯一弹性滚动区
+     （DialogPanel 按实测可用高给列表限高，不再依赖固定 352dp 上限），「重新测速」按钮固定在底部。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -50,4 +46,4 @@
         android:singleLine="true"
         android:text="@string/update_retest" />
 
-</androidx.appcompat.widget.LinearLayoutCompat>
+</com.fongmi.android.tv.ui.custom.DialogPanel>

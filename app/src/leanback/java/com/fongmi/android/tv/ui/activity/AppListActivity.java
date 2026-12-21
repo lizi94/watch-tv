@@ -16,6 +16,7 @@ import com.fongmi.android.tv.databinding.ActivityAppListBinding;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
+import com.fongmi.android.tv.ui.dialog.AppManageDialog;
 import com.fongmi.android.tv.ui.dialog.ConfirmDialog;
 import com.fongmi.android.tv.ui.presenter.AppPresenter;
 import com.fongmi.android.tv.utils.AppQuery;
@@ -35,16 +36,14 @@ import java.util.Set;
  * 桌面里没有任何通往系统设置的入口（详见方案 5.4）。系统设置的包名在拼音序里很靠后，
  * 老人翻不到，所以钉在第一格。</p>
  *
- * <p><b>管理动作走「两步式」</b>：长按某一格 → 顶部出现管理行（放到最前 / 隐藏起来 / 应用信息），
- * 再选动作；按返回先退出管理模式。这与收藏页 / 历史页的「先进入批量模式再操作」是同一套交互
- * （老人不会在长按的那一刻就被改掉东西），也避免了新造一套弹窗样式（弹窗样式铁律 ★S）。</p>
+ * <p><b>管理动作走「长按 → 动作弹窗」</b>（R184 A-A）：长按某一格弹出
+ * {@link AppManageDialog}（放到最前 / 隐藏起来 / 应用信息 / 卸载应用），动作结果经
+ * FragmentResult 回传，由本页执行原有确认链与刷新/焦点逻辑。不再在页面上方撑出内联管理行
+ * （原 manageRow 约 138dp，极大档小屏下占屏约 38%），网格上方零占用。</p>
  *
- * <p><b>不做的两件事，都是刻意的</b>：
- * ① **不做卸载**：{@code ACTION_DELETE} 对别的包发起卸载在 API 26+ 必须声明
- *    {@code REQUEST_DELETE_PACKAGES}，不加则静默失败（部分 ROM 连提示都没有），
- *    加上又多一个敏感权限面。而「应用信息」页本来就有卸载按钮，且系统页自带二次确认 ——
- *    对老人反而更稳。净收益：少一条权限、少一套回调查询、少一类误删风险。
- * ② **不做强制停止**：需要特权 / root，且对老人只有害处。</p>
+ * <p><b>卸载只走系统页 + 前置确认</b>（R122）：不自己声明 {@code REQUEST_DELETE_PACKAGES}
+ * 去静默卸载，而是先弹确认框，再跳系统卸载页（系统页自带二次确认）；系统应用不提供卸载入口。
+ * **不做强制停止**：需要特权 / root，且对老人只有害处。</p>
  */
 public class AppListActivity extends BaseActivity implements AppPresenter.OnClickListener {
 
@@ -59,8 +58,6 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
     private ActivityAppListBinding mBinding;
     private AppPresenter mAdapter;
     private int mode = MODE_ALL;
-    /** 正在管理的应用（长按进入管理模式）；null = 普通模式。 */
-    private AppInfo manageTarget;
     /** 全部可启动应用（含被隐藏的），label 序 —— 三个筛选页都从这一份派生。 */
     private final List<AppInfo> raw = new ArrayList<>();
     /** 视图正在重建中（避免重复 reload）。 */
@@ -89,10 +86,8 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
         mBinding.chipMine.setOnClickListener(view -> switchMode(MODE_MINE));
         mBinding.chipHidden.setOnClickListener(view -> switchMode(MODE_HIDDEN));
         mBinding.homeSwitch.setOnClickListener(view -> onHomeSwitch());
-        mBinding.pinButton.setOnClickListener(view -> onPin());
-        mBinding.hideButton.setOnClickListener(view -> onHide());
-        mBinding.infoButton.setOnClickListener(view -> onInfo());
-        mBinding.uninstallButton.setOnClickListener(view -> onUninstall());
+        getSupportFragmentManager().setFragmentResultListener(AppManageDialog.RESULT_KEY, this,
+                (key, result) -> onManageResult(result));
     }
 
     private void setRecyclerView() {
@@ -220,7 +215,6 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
     private void switchMode(int next) {
         if (mode == next) return;
         mode = next;
-        exitManage();
         refreshChips();
         applyList(true);
     }
@@ -266,62 +260,62 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
 
     @Override
     public void onItemClick(AppInfo item) {
-        if (manageTarget != null) {
-            // 管理模式下的单击只是「换个目标」，不打开应用 —— 防止老人以为在选目标却跳走了
-            enterManage(item);
-            return;
-        }
         if (!AppQuery.launch(this, item)) Notify.show(R.string.app_open_failed);
     }
 
     @Override
     public void onItemLongClick(AppInfo item) {
-        enterManage(item);
+        AppManageDialog.create().item(item).show(this);
     }
 
-    /** 进入/切换管理模式。固定项（系统设置）不允许隐藏，但仍可「应用信息」。 */
-    private void enterManage(AppInfo item) {
-        manageTarget = item;
-        mBinding.manageRow.setVisibility(View.VISIBLE);
-        mBinding.manageText.setText(getString(R.string.app_manage_target, item.getLabel()));
-        boolean pinned = AppQuery.isPinned(Setting.getPinnedApps(), item.getPkg());
-        mBinding.pinButton.setText(pinned ? R.string.app_menu_unpin : R.string.app_menu_pin);
-        boolean hidden = AppQuery.split(Setting.getHiddenApps()).contains(item.getPkg());
-        mBinding.hideButton.setText(hidden ? R.string.app_menu_unhide : R.string.app_menu_hide);
-        mBinding.hideButton.setVisibility(AppQuery.PKG_SETTINGS.equals(item.getPkg()) ? View.GONE : View.VISIBLE);
-        // 系统应用不可卸载（系统卸载页自己也会拒绝）：直接不给入口，含固定第一格的「系统设置」
-        mBinding.uninstallButton.setVisibility(item.isSystem() ? View.GONE : View.VISIBLE);
-        mBinding.pinButton.requestFocus();
+    /** 动作弹窗回传（FragmentResult）：按包名在当前全量列表里找目标，再走原有动作链。 */
+    private void onManageResult(Bundle result) {
+        String action = result.getString(AppManageDialog.ARG_ACTION);
+        String pkg = result.getString(AppManageDialog.ARG_PKG);
+        if (action == null || pkg == null) return;
+        AppInfo item = findApp(pkg);
+        if (item == null) return;
+        switch (action) {
+            case AppManageDialog.ACTION_PIN:
+                onPin(item);
+                break;
+            case AppManageDialog.ACTION_HIDE:
+                onHide(item);
+                break;
+            case AppManageDialog.ACTION_INFO:
+                onInfo(item);
+                break;
+            case AppManageDialog.ACTION_UNINSTALL:
+                onUninstall(item);
+                break;
+        }
     }
 
-    private void exitManage() {
-        manageTarget = null;
-        mBinding.manageRow.setVisibility(View.GONE);
+    private AppInfo findApp(String pkg) {
+        for (AppInfo info : raw) if (info.getPkg().equals(pkg)) return info;
+        return null;
     }
 
-    private void onPin() {
-        if (manageTarget == null) return;
+    private void onPin(AppInfo item) {
         List<String> pinned = AppQuery.splitOrdered(Setting.getPinnedApps());
-        if (pinned.remove(manageTarget.getPkg())) {
+        if (pinned.remove(item.getPkg())) {
             Setting.putPinnedApps(AppQuery.join(pinned));
         } else {
             if (pinned.size() >= PIN_LIMIT) {
                 Notify.show(R.string.app_pin_hint);
                 return;
             }
-            pinned.add(0, manageTarget.getPkg());
+            pinned.add(0, item.getPkg());
             Setting.putPinnedApps(AppQuery.join(pinned));
         }
-        exitManage();
         // 置顶会改变顺序 ⇒ 必须 force，否则 sameAs 认为「没变化」而不刷新
         applyList(true, 0);
         // 焦点留在网格里（刚置顶那一项就在第一排），不要把人甩回筛选行
         mBinding.recycler.requestFocus();
     }
 
-    private void onHide() {
-        if (manageTarget == null) return;
-        String pkg = manageTarget.getPkg();
+    private void onHide(AppInfo item) {
+        String pkg = item.getPkg();
         List<String> list = AppQuery.splitOrdered(Setting.getHiddenApps());
         if (list.remove(pkg)) {
             // 已在「已隐藏」里 ⇒ 这次是「显示出来」
@@ -330,7 +324,7 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
             return;
         }
         ConfirmDialog.create()
-                .message(getString(R.string.app_hide_confirm, manageTarget.getLabel()))
+                .message(getString(R.string.app_hide_confirm, item.getLabel()))
                 .callback(() -> {
                     List<String> next = AppQuery.splitOrdered(Setting.getHiddenApps());
                     if (!next.contains(pkg)) next.add(pkg);
@@ -340,51 +334,28 @@ public class AppListActivity extends BaseActivity implements AppPresenter.OnClic
                 .show(this);
     }
 
-    /** 隐藏/恢复之后的统一收尾：刷新 chips 与列表，并把焦点交给第一格（原来那格已不在）。 */
+    /** 隐藏/恢复之后的统一收尾：刷新 chips 与列表，并把焦点交给筛选行（原目标格已不在）。 */
     private void doneHide() {
-        exitManage();
         refreshChips();
         applyList(true, 0);
         mBinding.chipAll.requestFocus();
     }
 
-    private void onInfo() {
-        if (manageTarget == null) return;
-        boolean ok = LauncherCapability.openAppDetails(this);
-        exitManage();
-        if (!ok) Notify.show(R.string.app_info_failed);
+    private void onInfo(AppInfo item) {
+        if (!LauncherCapability.openAppDetails(this)) Notify.show(R.string.app_info_failed);
     }
 
     /**
      * 卸载（R122）：确认弹窗 → 系统卸载页（自带二次确认，两道确认防误触）→ 返回后
-     * onResume 的 reload 自动重查列表（应用已消失），这里只需把管理态收掉。
+     * onResume 的 reload 自动重查列表（应用已消失）。
      */
-    private void onUninstall() {
-        if (manageTarget == null) return;
-        String pkg = manageTarget.getPkg();
+    private void onUninstall(AppInfo item) {
+        String pkg = item.getPkg();
         ConfirmDialog.create()
-                .message(getString(R.string.app_uninstall_confirm, manageTarget.getLabel()))
+                .message(getString(R.string.app_uninstall_confirm, item.getLabel()))
                 .callback(() -> {
-                    if (LauncherCapability.uninstall(this, pkg)) {
-                        // 卸载页接管前台，管理态里那个目标随时会消失 —— 统一退出管理态
-                        exitManage();
-                    } else {
-                        Notify.show(R.string.app_uninstall_failed);
-                    }
+                    if (!LauncherCapability.uninstall(this, pkg)) Notify.show(R.string.app_uninstall_failed);
                 })
                 .show(this);
-    }
-
-    @Override
-    protected void onBackInvoked() {
-        // 返回键语义：先退出管理模式，再回首页（继承 BaseActivity 的 backToHome() → goHome()）。
-        // ⛔ 不要在这里覆写 backToHome() 为 false —— 那会走「三连退退出应用」的语义，
-        //    与本页「回去上一层」的期望相反（复审时改过这一处）。
-        if (manageTarget != null) {
-            exitManage();
-            mBinding.chipAll.requestFocus();
-            return;
-        }
-        super.onBackInvoked();
     }
 }

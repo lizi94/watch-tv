@@ -1,15 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.fongmi.android.tv.ui.custom.CustomRecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- DoH 选择弹窗（电视版）。R183：DialogPanel 根 + 列表弹性滚动区。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/recycler"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:clipChildren="false"
-    android:clipToPadding="false"
-    android:overScrollMode="never"
-    android:padding="@dimen/ag_space_6"
-    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-    app:maxHeight="@dimen/ag_dialog_list_max"
-    tools:itemCount="5"
-    tools:listitem="@layout/adapter_doh" />
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <com.fongmi.android.tv.ui.custom.CustomRecyclerView
+        android:id="@+id/recycler"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:padding="@dimen/ag_space_6"
+        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+        app:maxHeight="@dimen/ag_dialog_list_max"
+        tools:itemCount="5"
+        tools:listitem="@layout/adapter_doh" />
+
+</com.fongmi.android.tv.ui.custom.DialogPanel>

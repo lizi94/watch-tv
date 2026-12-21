@@ -119,6 +119,9 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     private static final int SCALE_ORIGINAL = 5;
 
     private ViewGroup.LayoutParams mFrameParams;
+    /** R183 整页滚动：全屏时 @id/video 临时移到的宿主（ProgressLayout 顶层）与它在 @id/header 里的原位置。 */
+    private ViewGroup mVideoParent;
+    private int mVideoIndex = -1;
     private CustomKeyDownVod mKeyDown;
     private Clock mClock;
     private View mFocus1;
@@ -984,9 +987,10 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         // 防重入：重复进入会覆盖可见性快照（此时视图已是 GONE，快照记成 GONE ⇒ 退出后元数据永久消失）
         if (isFullscreen()) return;
         mFocus1 = getCurrentFocus();
+        // R183：整页滚动后 @id/video 位于 @id/header 内，全屏必须先把它临时移到 ProgressLayout 顶层
+        // 才能真的铺满整屏（否则只会在滚动内容里被裁）。退出全屏由 attachVideoToHeader() 放回原位置。
+        detachVideoToOverlay();
         mBinding.video.requestFocus();
-        // 焦点框已改由 @id/videoFocusRing 承担，容器不再需要 foreground（见 setupVideoFocusRing）
-        mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
         mBinding.flag.setSelectedPosition(mFlagAdapter.getPosition());
         mKeyDown.setFull(true);
         // 收起元数据 / 操作行 / 选集区：它们声明在播放容器之后，不收起就会盖在全屏画面上
@@ -1011,8 +1015,8 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
      * 按一次返回会直接离开播放页（而不是「先退全屏」）。抽成本方法供两处共用。</p>
      */
     private void restoreWindowedLayout() {
-        // 焦点框由 @id/videoFocusRing 负责，这里不再设 foreground
-        mBinding.video.setLayoutParams(mFrameParams);
+        // R183：先把 @id/video 从 ProgressLayout 顶层放回 @id/header 原位置（含原始 LayoutParams）
+        attachVideoToHeader();
         getFocus1().requestFocus();
         mKeyDown.setFull(false);
         setFullscreen(false);
@@ -1021,6 +1025,29 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         restoreNonPlayerViews();
         updateVideoFocusRing();
         hideInfo();
+    }
+
+    /** 全屏：把 @id/video 从 @id/header 移到 ProgressLayout 顶层并铺满（只做一次，重复调用安全）。 */
+    private void detachVideoToOverlay() {
+        if (mVideoParent != null) return;
+        ViewGroup header = (ViewGroup) mBinding.video.getParent();
+        if (header == null) return;
+        mVideoParent = header;
+        mVideoIndex = header.indexOfChild(mBinding.video);
+        header.removeView(mBinding.video);
+        mBinding.progressLayout.addOverlayView(mBinding.video,
+                new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** 退出全屏：把 @id/video 放回 @id/header 的原索引，并还原窗口化 LayoutParams（mFrameParams）。 */
+    private void attachVideoToHeader() {
+        if (mVideoParent == null) return;
+        mBinding.progressLayout.removeView(mBinding.video);
+        int index = Math.max(0, Math.min(mVideoIndex, mVideoParent.getChildCount()));
+        mVideoParent.addView(mBinding.video, index, mFrameParams != null ? mFrameParams
+                : new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT));
+        mVideoParent = null;
+        mVideoIndex = -1;
     }
 
     /** 进入全屏：收起所有「非播放区」视图，并记下它们原来的可见性。 */

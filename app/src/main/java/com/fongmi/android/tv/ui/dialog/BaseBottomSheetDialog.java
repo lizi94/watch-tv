@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -14,6 +15,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.viewbinding.ViewBinding;
+
+import com.fongmi.android.tv.utils.DialogDensity;
 
 import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -41,6 +44,15 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (Util.isFullscreen(getActivity())) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         return dialog;
+    }
+
+    /** R183：弹窗专用密度封顶（min(页面密度, 屏高px ÷ 420dp)），只作用于弹窗视图 inflation。 */
+    @NonNull
+    @Override
+    public LayoutInflater onGetLayoutInflater(@Nullable Bundle savedInstanceState) {
+        LayoutInflater inflater = super.onGetLayoutInflater(savedInstanceState);
+        Context wrapped = DialogDensity.wrap(inflater.getContext());
+        return wrapped == inflater.getContext() ? inflater : inflater.cloneInContext(wrapped);
     }
 
     @Nullable

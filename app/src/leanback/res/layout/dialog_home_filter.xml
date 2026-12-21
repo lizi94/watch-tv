@@ -1,14 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首页「筛选」弹窗（电视版）：复刻手机端首页的筛选能力（类型 / 地区 / 年份…），
-     但改成遥控器友好 —— 每组一排可聚焦胶囊，组间用上下键切换、组内用左右键选值。
-
-     · 令牌化：内边距 ag_space_6(24dp)、组名 ag_text_caption(20sp)、值 ag_text_body(24sp)、
-       值行高 ag_filter_value_h(48dp)、列表上限 ag_dialog_list_max(352dp)。
-     · 字号档位：全部是 dp/sp 令牌 + Activity 作为 Context（BaseAlertDialog#builder 用
-       requireActivity()），所以随「字号大小」档与大屏补偿等比放大，与页面主体一致。
-     · 高度上限用 CustomRecyclerView 的 app:maxHeight（接受 dimen 引用，同样随档位缩放），
-       分类条件组再多也不会把弹窗撑出屏幕。 -->
-<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 首页「筛选」弹窗（电视版）。R183：DialogPanel 根，标题行固定、条件组列表 = 弹性滚动区、底部提示固定。
+     令牌化：内边距 ag_space_6、组名 ag_text_caption、值 ag_text_body、值行高 ag_filter_value_h、列表上限 ag_dialog_list_max。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -74,4 +67,4 @@
         android:textColor="@color/ag_text_hint"
         android:textSize="@dimen/ag_text_caption" />
 
-</androidx.appcompat.widget.LinearLayoutCompat>
+</com.fongmi.android.tv.ui.custom.DialogPanel>

@@ -30,7 +30,7 @@ public class VodOvalHolder extends BaseVodHolder {
         coverHeight = size[1];
         binding.image.getLayoutParams().width = size[0];
         binding.image.getLayoutParams().height = size[1];
-        binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(size[0]));
+        binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(binding.name));
         return this;
     }
 

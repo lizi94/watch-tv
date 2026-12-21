@@ -225,6 +225,8 @@ public class Notify {
         try {
             DisplayMetrics metrics = context.getResources().getDisplayMetrics();
             if (metrics.widthPixels <= 0 || metrics.density <= 0) return 24f * metrics.density;
+            // R183 端别守卫：本退路只服务电视端（字号档位）；手机端不读档位，按系统 sp 原值返回。
+            if (!Util.isLeanback()) return 24f * metrics.density;
             float targetDensity = metrics.widthPixels / 1920f * Setting.getFontScale() * screenSizeFactor(metrics);
             return 24f * targetDensity * (metrics.scaledDensity / metrics.density);
         } catch (Exception e) {
@@ -232,7 +234,7 @@ public class Notify {
         }
     }
 
-    /** 28 寸以上屏幕补偿，公式与 {@code BaseActivity#screenSizeFactor} 逐行等价（必须同步维护）。 */
+    /** 28 寸以上屏幕补偿，公式与 {@code BaseActivity#screenSizeFactor} 逐行等价（封顶同取 Setting.SCREEN_SIZE_FACTOR_CAP，必须同步维护）。 */
     private static float screenSizeFactor(DisplayMetrics metrics) {
         try {
             float xdpi = metrics.xdpi;
@@ -242,7 +244,7 @@ public class Notify {
             float heightIn = metrics.heightPixels / ydpi;
             float diagonal = (float) Math.sqrt(widthIn * widthIn + heightIn * heightIn);
             if (diagonal < 26 || diagonal > 120) return 1f;
-            return Math.max(1f, Math.min(1.6f, 1f + (diagonal - 28f) * 0.0115f));
+            return Math.max(1f, Math.min(Setting.SCREEN_SIZE_FACTOR_CAP, 1f + (diagonal - 28f) * 0.0115f));
         } catch (Exception e) {
             return 1f;
         }

@@ -1,17 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 长文本内容弹窗（电视版）。R183：DialogPanel 根 + @id/dialog_scroll 唯一滚动区（正文可滚动、永不撑出屏）。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/text"
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/dialog_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:letterSpacing="0.05"
-        android:lineSpacingExtra="@dimen/ag_space_2"
-        android:padding="@dimen/ag_space_6"
-        android:textColor="@color/ag_text"
-        android:textSize="@dimen/ag_text_label" />
+        android:overScrollMode="never">
 
-</androidx.core.widget.NestedScrollView>
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.05"
+            android:lineSpacingExtra="@dimen/ag_space_2"
+            android:padding="@dimen/ag_space_6"
+            android:textColor="@color/ag_text"
+            android:textSize="@dimen/ag_text_label" />
+    </androidx.core.widget.NestedScrollView>
+
+</com.fongmi.android.tv.ui.custom.DialogPanel>

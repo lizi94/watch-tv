@@ -9,6 +9,8 @@ import androidx.annotation.Keep;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.R;
 
@@ -118,7 +120,11 @@ public class DialogPanel extends LinearLayoutCompat {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
-    /** 内容滚动区：优先按布局里声明的 id 找，找不到再退化为「第一个 NestedScrollView 子项」。 */
+    /**
+     * 内容滚动区（R183）：① 布局里显式声明的 {@code @id/dialog_scroll}；
+     * ② 否则退化为第一个 NestedScrollView 子项；③ 再退化为第一个「竖向」列表（RecyclerView / CustomRecyclerView）
+     * —— 列表类弹窗（镜像测速 / 章节 / 弹幕…）直接把列表当弹性滚动区，标题与按钮固定不动。
+     */
     private View findScroller() {
         if (scroll != null && scroll.getParent() == this) return scroll;
         View byId = findViewById(R.id.dialog_scroll);
@@ -126,6 +132,22 @@ public class DialogPanel extends LinearLayoutCompat {
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
             if (child instanceof NestedScrollView) return scroll = child;
+        }
+        return scroll = findList(this);
+    }
+
+    /** 递归找第一个竖向列表（跳过横向列表，避免把横向 chips 行当成竖向滚动区）。 */
+    private static View findList(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child instanceof RecyclerView rv) {
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                boolean horizontal = lm instanceof LinearLayoutManager && ((LinearLayoutManager) lm).getOrientation() == LinearLayoutManager.HORIZONTAL;
+                if (!horizontal) return child;
+            } else if (child instanceof ViewGroup group) {
+                View found = findList(group);
+                if (found != null) return found;
+            }
         }
         return null;
     }

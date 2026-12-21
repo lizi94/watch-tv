@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 一键锁定 › 选择数据源（电视版）：只列「已启用」的站源。标题由 builder().setTitle() 提供，布局里不再自绘。
-     ⚠ @id/recycler、@id/empty 必须与手机版同名同类型（SitePickDialog 双端共用）。
-     ⚠ 列表限高一律走 CustomRecyclerView + app:maxHeight（与「历史记录 / 收藏」弹窗同一套），
-       不再在布局里硬编码 320dp、也不在代码里手算行高 —— 高度规则只有一个来源。 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 一键锁定 › 选择数据源（电视版）。标题由 builder().setTitle() 提供，布局里不再自绘。
+     R183：DialogPanel 根，列表 = 弹性滚动区（DialogPanel 递归识别嵌套列表并限高）。
+     R184（P0）：外层 FrameLayout 设最小高度 216dp = 3 行 ×（64dp 行高 + 8dp 行距）。
+       已启用站源只有 1~2 个时，卡片不再塌成「很短的一条」；空态在同高容器内居中。
+       ⛔ minHeight 只加在这层 FrameLayout 上，不要加到 CustomRecyclerView 上 —— 否则会盖掉
+          DialogPanel 溢出时写进列表的限高值，按钮行又被挤掉。
+     ⚠ @id/recycler、@id/empty 必须与手机版同名同类型（SitePickDialog 双端共用）。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -16,7 +19,8 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:minHeight="216dp">
 
         <com.fongmi.android.tv.ui.custom.CustomRecyclerView
             android:id="@+id/recycler"
@@ -41,4 +45,4 @@
             tools:visibility="visible" />
     </FrameLayout>
 
-</LinearLayout>
+</com.fongmi.android.tv.ui.custom.DialogPanel>

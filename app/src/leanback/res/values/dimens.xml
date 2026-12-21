@@ -88,9 +88,10 @@
     <!-- ==== 播放浮层提示条（live / vod / cast 三处同构）====
          上游 2026 版把提示条从「画面正中」挪到「顶部居中」：居中会压住画面主体，
          倍速/跳转提示一出现就把正在看的内容挡掉。三个浮层必须同步，否则切页时浮层忽上忽下。
-         数值取上游原值（marginTop 40dp / 文字 16sp），只是收进令牌以便统一管理与随档位缩放。 -->
+         数值取上游原值（marginTop 40dp）；文字 R184 由 16sp 上调到 18sp（三处同构共用本令牌），
+         只是收进令牌以便统一管理与随档位缩放。 -->
     <dimen name="ag_widget_message_top">40dp</dimen>
-    <dimen name="ag_widget_message_text">16sp</dimen>
+    <dimen name="ag_widget_message_text">18sp</dimen>
 
     <!-- ==== 控件尺寸（老人友好下限） ==== -->
     <dimen name="ag_touch_min">64dp</dimen>

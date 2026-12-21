@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 解析线路选择（电视端覆盖版，R183 新增；手机端仍用 main 原版）。
+     上游 raw 布局写死 16sp / 24dp、不随字号档位；本版全走 ag_* 令牌：
+     DialogPanel 根 + 纵向滚动区 @id/dialog_scroll（标题 + 横向解析列表），超出只滚内容。 -->
+<com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/dialog_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:overScrollMode="never">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="@dimen/ag_space_6"
+            android:paddingBottom="@dimen/ag_space_6">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/ag_space_6"
+                android:layout_marginEnd="@dimen/ag_space_6"
+                android:layout_marginBottom="@dimen/ag_space_4"
+                android:text="@string/parse"
+                android:textColor="@color/ag_text"
+                android:textSize="@dimen/ag_text_label" />
+
+            <com.fongmi.android.tv.ui.custom.CustomRecyclerView
+                android:id="@+id/recycler"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="horizontal"
+                android:overScrollMode="never"
+                android:paddingStart="@dimen/ag_space_6"
+                android:paddingEnd="@dimen/ag_space_6"
+                app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+                tools:itemCount="5"
+                tools:listitem="@layout/adapter_parse" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
+    </androidx.core.widget.NestedScrollView>
+
+</com.fongmi.android.tv.ui.custom.DialogPanel>

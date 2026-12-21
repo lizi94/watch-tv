@@ -123,8 +123,8 @@ public class HistoryPresenter extends Presenter {
             binding.getRoot().getLayoutParams().width = width;
             binding.image.getLayoutParams().height = height;
             // 封面文字跟随封面宽度并叠加字号档位增益（CoverText）：档位越高字越大，图文比例恒定
-            int sub = CoverText.sub(width);
-            binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(width));
+            int sub = CoverText.sub(binding.site);
+            binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(binding.name));
             binding.site.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
             binding.remark.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
             // year 在历史卡片恒 GONE，仍一并设定：与 VodRectHolder 保持同一套字号来源，

@@ -96,6 +96,11 @@ public final class SpeedSettingDialog {
 
         @Override
         protected int getWidth() {
+            // R183：电视端走 Activity 侧 420dp（随字号档位等比）且 ≤50% 屏宽；手机端维持原逻辑。
+            if (Util.isLeanback()) {
+                android.util.DisplayMetrics dm = requireContext().getResources().getDisplayMetrics();
+                return Math.min(Math.round(420f * dm.density), dm.widthPixels / 2);
+            }
             return Math.min(ResUtil.dp2px(420), ResUtil.getScreenWidth() / 2);
         }
 

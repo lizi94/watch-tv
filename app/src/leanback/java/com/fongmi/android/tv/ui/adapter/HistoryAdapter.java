@@ -104,8 +104,8 @@ public class HistoryAdapter extends BaseDiffAdapter<History, HistoryAdapter.View
         holder.binding.getRoot().getLayoutParams().width = width;
         holder.binding.image.getLayoutParams().height = height;
         // 封面文字跟随封面宽度并叠加字号档位增益（CoverText）：档位越高字越大，图文比例恒定
-        int sub = CoverText.sub(width);
-        holder.binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(width));
+        int sub = CoverText.sub(holder.binding.site);
+        holder.binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(holder.binding.name));
         holder.binding.site.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
         holder.binding.remark.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
         // 角标超长兜底：框在封面宽度内，不溢到相邻列（常规短角标不触发）

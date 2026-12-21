@@ -283,7 +283,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     /**
      * 28 寸以上电视的屏幕尺寸补偿：按系统上报的 xdpi/ydpi 估算物理对角线（英寸），
      * 以 28 寸为基准（不放大），越大的屏幕放大越多 —— 43 寸≈×1.17、55 寸≈×1.31、
-     * 65 寸≈×1.43、75 寸≈×1.54，封顶 ×1.6。
+     * 65 寸/75 寸封顶 ×1.35（R183 方案 A+：取 {@link Setting#SCREEN_SIZE_FACTOR_CAP}，原封顶 ×1.6）。
      *
      * <p>系统 dpi 在多数电视/盒子上不可靠（常固定 160dpi，会算出十几寸的离谱对角线），
      * 此时回退 1.0、不做补偿，绝不误放大。</p>
@@ -297,7 +297,7 @@ public abstract class BaseActivity extends AppCompatActivity {
             float heightIn = metrics.heightPixels / ydpi;
             float diagonal = (float) Math.sqrt(widthIn * widthIn + heightIn * heightIn);
             if (diagonal < 26 || diagonal > 120) return 1f;
-            return Math.max(1f, Math.min(1.6f, 1f + (diagonal - 28f) * 0.0115f));
+            return Math.max(1f, Math.min(Setting.SCREEN_SIZE_FACTOR_CAP, 1f + (diagonal - 28f) * 0.0115f));
         } catch (Exception e) {
             return 1f;
         }

@@ -1,37 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 提交建议（电视版，R177）扫码弹窗：系统没有可用浏览器时的兜底。
-     二维码 = 设置页「提交建议」那同一个链接，老人用手机扫一下就在手机浏览器里打开。
-     结构对照 dialog_update_log：DialogPanel 根容器 + 底部「关闭」按钮；
-     内容很短（180dp 二维码 + 两行说明）不需要滚动区。 -->
+<!-- 提交建议（电视版，R177）扫码弹窗。R183：DialogPanel 根 + 唯一滚动区 @id/dialog_scroll
+     （二维码 + 说明整块进滚动区）+ 底部「关闭」按钮固定，极高档位只滚二维码区、按钮永不被裁。 -->
 <com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="@dimen/ag_space_6">
 
-    <androidx.appcompat.widget.LinearLayoutCompat
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/dialog_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:overScrollMode="never">
 
-        <androidx.appcompat.widget.AppCompatImageView
-            android:id="@+id/code"
-            android:layout_width="@dimen/ag_qr_size"
-            android:layout_height="@dimen/ag_qr_size"
-            android:scaleType="centerCrop" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/hint"
-            style="@style/Ag.Text.Body"
-            android:layout_width="0dp"
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/ag_space_4"
-            android:layout_weight="1"
-            android:lineSpacingExtra="@dimen/ag_space_2"
-            android:text="@string/feedback_dialog_hint" />
-    </androidx.appcompat.widget.LinearLayoutCompat>
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/code"
+                android:layout_width="@dimen/ag_qr_size"
+                android:layout_height="@dimen/ag_qr_size"
+                android:scaleType="centerCrop" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/hint"
+                style="@style/Ag.Text.Body"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/ag_space_4"
+                android:layout_weight="1"
+                android:lineSpacingExtra="@dimen/ag_space_2"
+                android:text="@string/feedback_dialog_hint" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+    </androidx.core.widget.NestedScrollView>
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/close"

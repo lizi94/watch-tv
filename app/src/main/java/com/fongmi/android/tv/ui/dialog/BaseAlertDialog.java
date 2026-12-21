@@ -3,6 +3,7 @@ package com.fongmi.android.tv.ui.dialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.os.Bundle;
+import android.view.LayoutInflater;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -11,6 +12,7 @@ import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.viewbinding.ViewBinding;
 
+import com.fongmi.android.tv.utils.DialogDensity;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -33,7 +35,21 @@ public abstract class BaseAlertDialog extends DialogFragment {
     }
 
     protected MaterialAlertDialogBuilder builder() {
-        return new MaterialAlertDialogBuilder(requireActivity());
+        // R183：弹窗专用密度封顶（min(页面密度, 屏高px ÷ 420dp)）—— 只作用于弹窗视图的 inflation，
+        // 页面曲线不动；未触发封顶时 DialogDensity.wrap 原样返回 Activity。
+        return new MaterialAlertDialogBuilder(DialogDensity.wrap(requireActivity()));
+    }
+
+    /**
+     * R183：弹窗里的所有布局都走封顶密度后的 Context 填充（含 {@code getLayoutInflater()}）。
+     * DialogFragment 的 {@code getLayoutInflater()} 最终回调本方法，子类 {@code getBinding()} 无需改动。
+     */
+    @NonNull
+    @Override
+    public LayoutInflater onGetLayoutInflater(@Nullable Bundle savedInstanceState) {
+        LayoutInflater inflater = super.onGetLayoutInflater(savedInstanceState);
+        Context wrapped = DialogDensity.wrap(inflater.getContext());
+        return wrapped == inflater.getContext() ? inflater : inflater.cloneInContext(wrapped);
     }
 
     protected void initView() {
@@ -151,7 +167,8 @@ public abstract class BaseAlertDialog extends DialogFragment {
     protected void setWidth(float factor) {
         if (getDialog() == null || getDialog().getWindow() == null) return;
         WindowManager.LayoutParams params = getDialog().getWindow().getAttributes();
-        params.width = (int) (windowWidthPx() * factor);
+        // R183 宽度补偿：f' = min(88%, factor × 字号倍率 ÷ 1.2)；手机端原样。
+        params.width = (int) (windowWidthPx() * DialogDensity.widthFactor(factor));
         getDialog().getWindow().setAttributes(params);
     }
 

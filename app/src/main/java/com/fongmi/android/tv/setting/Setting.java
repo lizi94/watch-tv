@@ -344,16 +344,25 @@ public class Setting {
         Prefers.put("elder_font_size", Math.max(0, Math.min(4, size)));
     }
 
-    /** 字号档位对应的全局缩放倍率：0→1.2 / 1→1.4 / 2→1.6 / 3→1.8 / 4→2.0（整体上调一档，标准即 1.2）。 */
+    /**
+     * 字号档位对应的全局缩放倍率（R183 方案 A+ 起）：0→1.4 / 1→1.6 / 2→1.8 / 3→2.0 / 4→2.2。
+     *
+     * <p>R183 前为 1.2~2.0；本轮整体再上调一档（标准即 1.4），配合 {@code BaseActivity}
+     * 的大屏补偿封顶 1.35（{@link #SCREEN_SIZE_FACTOR_CAP}），让 55/65/75 寸在极大档不再
+     * 无限放大到撑破弹窗。手机版不读本项（「字号大小」开关仅电视端显示）。</p>
+     */
     public static float getFontScale() {
         return switch (getFontSize()) {
-            case 1 -> 1.4f;
-            case 2 -> 1.6f;
-            case 3 -> 1.8f;
-            case 4 -> 2.0f;
-            default -> 1.2f;
+            case 1 -> 1.6f;
+            case 2 -> 1.8f;
+            case 3 -> 2.0f;
+            case 4 -> 2.2f;
+            default -> 1.4f;
         };
     }
+
+    /** 电视端大屏补偿（28 寸以上）封顶值（R183 方案 A+）。{@code BaseActivity}/{@code Notify} 必须同值。 */
+    public static final float SCREEN_SIZE_FACTOR_CAP = 1.35f;
 
     /**
      * 应用列表的<b>置顶</b>包名（R101），逗号分隔、**顺序即展示顺序**。

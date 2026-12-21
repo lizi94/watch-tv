@@ -32,8 +32,8 @@ public class VodRectHolder extends BaseVodHolder {
         binding.getRoot().getLayoutParams().width = size[0];
         // 封面文字跟随封面宽度，并叠加字号档位增益：档位越高字越大，且图文比例恒定不截断。
         // 全部走 CoverText —— 首页 / 分类页 / 搜索结果（CollectFragment 用同一个 holder）一处生效、全站同步。
-        int sub = CoverText.sub(size[0]);
-        binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(size[0]));
+        int sub = CoverText.sub(binding.site);
+        binding.name.setTextSize(TypedValue.COMPLEX_UNIT_PX, CoverText.title(binding.name));
         binding.remark.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
         binding.year.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);
         binding.site.setTextSize(TypedValue.COMPLEX_UNIT_PX, sub);

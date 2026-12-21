@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「站源管理」（手机版）：与长辈设置页同构 —— fitsSystemWindows 置顶、Toolbar、
-     shape_item 行样式、16sp 正文 / 14sp 说明。
+<!-- 「站源管理」（手机版）。
+     R184 S-A 同步：批量操作「全部停用 / 全部启用」移进工具栏右侧 36dp 胶囊；筛选「只看停用 · N」移进计数行
+     右侧 36dp 胶囊（沿用 shape_item_round 底色与 site_filter_text 选中变色）；删除原 chipRow 行，
+     一并修掉 chipRow 额外 16dp 缩进导致的「按钮比列表窄、不对齐」。
      ⚠ 必须与被 leanback 覆盖的同名布局保持「id 与控件类型完全一致」。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -16,7 +18,28 @@
         android:layout_height="?attr/actionBarSize"
         app:navigationIconTint="@android:color/white"
         app:title="@string/site_manage_title"
-        app:titleTextAppearance="@style/ToolbarTextAppearance" />
+        app:titleTextAppearance="@style/ToolbarTextAppearance">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/toggleAll"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_gravity="end|center_vertical"
+            android:background="@drawable/shape_item_round"
+            android:gravity="center"
+            android:minHeight="36dp">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/toggleAllText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/site_manage_all_off"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:layout_width="match_parent"
@@ -26,13 +49,44 @@
         android:paddingTop="8dp"
         android:paddingEnd="16dp">
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/count"
+        <!-- 计数行：左计数（占满剩余宽度），右筛选胶囊 -->
+        <androidx.appcompat.widget.LinearLayoutCompat
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/white"
-            android:textSize="16sp"
-            tools:text="已启用 20 / 共 80" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/count"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/white"
+                android:textSize="16sp"
+                tools:text="已启用 20 / 共 80" />
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/filter"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/shape_item_round"
+                android:gravity="center"
+                android:minHeight="36dp">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/filterText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/site_manage_filter"
+                    android:textColor="@color/site_filter_text"
+                    android:textSize="14sp" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
+        </androidx.appcompat.widget.LinearLayoutCompat>
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/desc"
@@ -43,58 +97,6 @@
             android:text="@string/site_manage_desc"
             android:textColor="@color/white_60"
             android:textSize="14sp" />
-
-        <!-- 一行两 chip：左边「全部启用 / 全部停用」随状态切换；右边「只看停用 · N」筛选 -->
-        <LinearLayout
-            android:id="@+id/chipRow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="12dp"
-            android:orientation="horizontal">
-
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:id="@+id/toggleAll"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@drawable/shape_item"
-                android:gravity="center"
-                android:minHeight="48dp">
-
-                <com.google.android.material.textview.MaterialTextView
-                    android:id="@+id/toggleAllText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/site_manage_all_off"
-                    android:textColor="@color/white"
-                    android:textSize="16sp" />
-            </androidx.appcompat.widget.LinearLayoutCompat>
-
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:id="@+id/filter"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/shape_item"
-                android:gravity="center"
-                android:minHeight="48dp">
-
-                <com.google.android.material.textview.MaterialTextView
-                    android:id="@+id/filterText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/site_manage_filter"
-                    android:textColor="@color/site_filter_text"
-                    android:textSize="16sp" />
-            </androidx.appcompat.widget.LinearLayoutCompat>
-        </LinearLayout>
     </androidx.appcompat.widget.LinearLayoutCompat>
 
     <FrameLayout

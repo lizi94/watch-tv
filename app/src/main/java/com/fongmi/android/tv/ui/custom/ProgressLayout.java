@@ -67,6 +67,14 @@ public class ProgressLayout extends RelativeLayout {
         }
     }
 
+    /**
+     * 加入「外层浮层」子视图（R183：详情页全屏时临时把播放容器挂到最外层铺满）：
+     * 不进 mContentViews，不参与进度 / 空态的内容显隐切换；移除直接 {@code removeView}。
+     */
+    public void addOverlayView(View child, LayoutParams params) {
+        super.addView(child, -1, params);
+    }
+
     public void showProgress() {
         switchState(State.PROGRESS);
     }
