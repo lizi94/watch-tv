@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 提交建议（电视版，R177）扫码弹窗。R183：DialogPanel 根 + 唯一滚动区 @id/dialog_scroll
+<!-- 版本更新（电视版，R185；原「提交建议」R177）扫码弹窗。R183：DialogPanel 根 + 唯一滚动区 @id/dialog_scroll
      （二维码 + 说明整块进滚动区）+ 底部「关闭」按钮固定，极高档位只滚二维码区、按钮永不被裁。 -->
 <com.fongmi.android.tv.ui.custom.DialogPanel xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -44,6 +44,6 @@
         android:layout_height="@dimen/ag_button_h"
         android:layout_marginTop="@dimen/ag_space_6"
         android:singleLine="true"
-        android:text="@string/update_close" />
+        android:text="@string/dialog_close" />
 
 </com.fongmi.android.tv.ui.custom.DialogPanel>

@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 
 public class Util {
 
-    /** R177：设置页「提交建议」打开的链接（建议 / 反馈邀请地址）。 */
+    /** 设置页「版本更新」打开的链接（R177 起沿用，地址保持不变；原「提交建议」）。 */
     public static final String URL_FEEDBACK = "https://chat.logyu.cc/invite/twNLXJMJ";
 
     private static final Pattern EPISODE = Pattern.compile("(?i)(?:ep|第|e|[\\-\\.\\s])\\s?(\\d{1,4})");
@@ -115,7 +115,7 @@ public class Util {
 
     /**
      * R177：尝试打开外部链接；失败（没有可用浏览器等）返回 false 且不弹提示，
-     * 调用方可自行兜底（电视端「提交建议」据此改弹二维码；手机端仍走 {@link #openUrl} 的提示）。
+     * 调用方可自行兜底（电视端「版本更新」据此改弹二维码；手机端仍走 {@link #openUrl} 的提示）。
      */
     public static boolean tryOpenUrl(Context context, String url) {
         try {

@@ -9,14 +9,13 @@ import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /**
- * 提交建议弹窗（电视版，R177）。
+ * 版本更新弹窗（电视版，R185；原「提交建议」R177）。
  *
- * <p>设置页「提交建议」优先调用系统浏览器；电视上普遍没有浏览器，打不开时改弹本窗：
+ * <p>设置页「版本更新」优先调用系统浏览器；电视上普遍没有浏览器，打不开时改弹本窗：
  * 二维码（与设置页同一个链接，手机一扫即在手机浏览器里打开）+ 一句说明 + 「关闭」。
  * 这样老人在电视上不会遇到「按了没反应」或看不懂的失败提示。</p>
  *
- * <p>布局对照 {@code dialog_update_log}：DialogPanel 根容器 + 底部「关闭」按钮，
- * 内容很短不需要滚动区。</p>
+ * <p>布局：DialogPanel 根容器 + 滚动区（二维码 + 说明）+ 底部「关闭」按钮。</p>
  */
 public class FeedbackDialog extends BaseAlertDialog {
 

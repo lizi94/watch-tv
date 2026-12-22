@@ -60,13 +60,6 @@ import com.fongmi.android.tv.service.HomeGuardService;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.adapter.BaseDiffCallback;
 import com.fongmi.android.tv.ui.base.BaseActivity;
-import com.github.catvod.utils.Prefers;
-import com.fongmi.android.tv.ui.dialog.UpdateDialog;
-import com.fongmi.android.tv.update.ApkInstaller;
-import com.fongmi.android.tv.update.UpdateCenter;
-import com.fongmi.android.tv.update.UpdateInfo;
-import com.fongmi.android.tv.update.UpdateService;
-import com.fongmi.android.tv.update.UpdateState;
 import com.fongmi.android.tv.ui.custom.CustomRowPresenter;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.ui.custom.CustomSelector;
@@ -505,20 +498,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      */
     private final Runnable mGateTimeout = this::onGateTimeout;
 
-    /** R174：启动后多久开始静默检查更新（避开启动画面与开机直达）。 */
-    private static final long UPDATE_CHECK_DELAY = 8_000L;
-    /** R179：首页前台期间每隔多久重新检查一次（电视长期不重启也能发现新版本）。 */
-    private static final long UPDATE_POLL_INTERVAL = 30 * 60 * 1000L;
-    /** R179：启动画面/直达未就绪时的短重试；不占用正常轮询周期。 */
-    private static final long UPDATE_POLL_RETRY = 10_000L;
-    /** R174：同一版本两次弹窗的最小间隔（24 小时），避免每次打开都烦。 */
-    private static final long UPDATE_PROMPT_GAP = 24 * 60 * 60 * 1000L;
-    private static final String PREF_UPDATE_CODE = "update_prompt_code";
-    private static final String PREF_UPDATE_AT = "update_prompt_at";
-
-    private final Runnable mUpdateCheck = this::runUpdateCheck;
-    private final UpdateState.Listener mUpdateListener = this::maybePromptUpdate;
-
     private ActivityHomeBinding mBinding;
     private ArrayObjectAdapter mHistoryAdapter;
     private ArrayObjectAdapter mFuncAdapter;
@@ -876,12 +855,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
     }
 
     private void checkAction(Intent intent) {
-        // R174：下载完成通知点「安装」→ 先打开应用，到这里立即进安装流程。
-        if (intent.getBooleanExtra(ApkInstaller.EXTRA_INSTALL, false)) {
-            intent.removeExtra(ApkInstaller.EXTRA_INSTALL);
-            App.post(() -> UpdateService.install(this, UpdateState.getFile()), 600);
-            return;
-        }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             VideoActivity.push(this, intent.getStringExtra(Intent.EXTRA_TEXT));
         } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
@@ -1928,50 +1901,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
      * <p>⚠ 2026-10-17：连那行「延迟可聚焦」也一并移除了 —— 让标题可聚焦只会把老人的焦点
      * 引到右上角一个「闪烁、无描边、操作隐蔽」的地方（详见方法内的说明）。</p>
      */
-    /**
-     * 启动自动检查（R174）：只在「首页真的在前台」时才发请求。
-     *
-     * <p>开机直达会把首页让给播放页，这里判 {@code App.activity()} 就能整轮跳过；
-     * 回到首页时 onResume 会再排一次，不会漏。</p>
-     */
-    private void runUpdateCheck() {
-        if (isFinishing() || isDestroyed()) return;
-        if (!isUpdatePromptable()) {
-            // 启动画面/开机直达尚未就绪：短重试，不占用正常轮询周期
-            App.post(mUpdateCheck, UPDATE_POLL_RETRY);
-            return;
-        }
-        UpdateCenter.autoCheck();
-        // R179：启动后首次检查（8s 后）排下一轮；此后每 30 分钟一轮，直到退到后台（onPause 撤销）
-        App.post(mUpdateCheck, UPDATE_POLL_INTERVAL);
-    }
-
-    /** 弹窗前置条件：页面活着、首页在前台、已经离开启动画面。 */
-    private boolean isUpdatePromptable() {
-        if (isFinishing() || isDestroyed()) return false;
-        if (App.activity() != this) return false;
-        return mBinding != null && !mBinding.progressLayout.isProgress();
-    }
-
-    /**
-     * 有新版本就弹一次（R174）。
-     *
-     * <p>节流按「版本号 + 24 小时」：同一版本最多一天提醒一次；换到更新的版本会立即再提醒。
-     * 只在真正要弹的那一刻记账 —— 被告知"当前不在首页"而跳过的，不算用过机会。</p>
-     */
-    private void maybePromptUpdate() {
-        if (UpdateState.getPhase() != UpdateState.PHASE_AVAILABLE) return;
-        if (!isUpdatePromptable()) return;
-        UpdateInfo info = UpdateState.getInfo();
-        if (info == null || info.versionCode() <= 0) return;
-        long now = System.currentTimeMillis();
-        // R179：去重只看「已弹过的 versionCode」（同版本 24 小时最多一次）；轮询到更高版本立即再弹
-        if (Prefers.getInt(PREF_UPDATE_CODE) == info.versionCode() && now - Prefers.getLong(PREF_UPDATE_AT) < UPDATE_PROMPT_GAP) return;
-        Prefers.put(PREF_UPDATE_CODE, info.versionCode());
-        Prefers.put(PREF_UPDATE_AT, now);
-        UpdateDialog.create().show(this);
-    }
-
     private void setFocus() {
         mBinding.title.setSelected(true);
         // ⛔⛔ 2026-10-17 移除「让标题可聚焦」：原先这里 `App.post(() -> mBinding.title.setFocusable(true), 500)`
@@ -3189,11 +3118,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
                 && mPausedAt > 0 && SystemClock.elapsedRealtime() - mPausedAt >= QUICK_RESUME_REDRIVE_MS) {
             awaitBootDirect();
         }
-        // R174/R179：启动 / 回到首页先挂一轮检查，之后由 runUpdateCheck 每 30 分钟续排；
-        //   若期间已拿到新版本，这里补弹（播放中错过的那次）。
-        UpdateState.addListener(mUpdateListener);
-        App.post(mUpdateCheck, UPDATE_CHECK_DELAY);
-        maybePromptUpdate();
         // R180：尺寸事件在设置页停留期间处理，回到首页后再把焦点送回原卡片
         restorePendingFocus();
     }
@@ -3209,8 +3133,6 @@ public class HomeActivity extends BaseActivity implements VodPresenter.OnClickLi
         //   熄屏本身也会让首页退到后台，所以 BootSession 里对「隐藏时刻落在熄屏前后 2 秒内」
         //   做了容错，不会把真正的唤醒误杀。
         BootSession.onHomeHidden();
-        App.removeCallbacks(mUpdateCheck);
-        UpdateState.removeListener(mUpdateListener);
     }
 
     /**

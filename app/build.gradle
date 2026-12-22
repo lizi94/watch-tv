@@ -42,8 +42,10 @@ android {
         //   直播选台字号 + 默认海报尺寸（电视小/手机大）+ 双端启动后 30 分钟轮询检查更新。
         // R183（本地归档，未上线）：随标准版升 6.8.3（两树恒差 1）：字号曲线统一 + 封面令牌 +
         //   弹窗三层闭环 + 功能区/收藏/历史/应用列表重排 + 详情页整页滚动。
-        versionCode 683
-        versionName "6.8.3"
+        // R185（本地归档，未上线）：随标准版去掉全部在线更新功能 + 「提交建议」改名「版本更新」（链接不变）；
+        //   自启版升 6.8.5（两树恒差 1）。
+        versionCode 685
+        versionName "6.8.5"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

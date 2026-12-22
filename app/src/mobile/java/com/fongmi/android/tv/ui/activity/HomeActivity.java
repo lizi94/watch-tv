@@ -35,13 +35,6 @@ import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
-import com.github.catvod.utils.Prefers;
-import com.fongmi.android.tv.ui.dialog.UpdateDialog;
-import com.fongmi.android.tv.update.ApkInstaller;
-import com.fongmi.android.tv.update.UpdateCenter;
-import com.fongmi.android.tv.update.UpdateInfo;
-import com.fongmi.android.tv.update.UpdateService;
-import com.fongmi.android.tv.update.UpdateState;
 import com.fongmi.android.tv.ui.custom.FragmentStateManager;
 import com.fongmi.android.tv.ui.fragment.SettingDanmakuFragment;
 import com.fongmi.android.tv.ui.fragment.SettingDecodeFragment;
@@ -127,16 +120,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         internalRecreatePending = false;
         return value;
     }
-
-    /** R174：启动后多久开始静默检查更新；同一版本 24 小时内最多弹一次。 */
-    private static final long UPDATE_CHECK_DELAY = 8_000L;
-    private static final long UPDATE_PROMPT_GAP = 24 * 60 * 60 * 1000L;
-    private static final String PREF_UPDATE_CODE = "update_prompt_code";
-    private static final String PREF_UPDATE_AT = "update_prompt_at";
-
-    private boolean updatePromptShown;
-    private final Runnable mUpdateCheck = this::runUpdateCheck;
-    private final UpdateState.Listener mUpdateListener = this::maybePromptUpdate;
 
     private FragmentStateManager mManager;
     /** 上次按返回键的时间戳（双击退出确认用，长辈防误退）。 */
@@ -285,12 +268,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void checkAction(Intent intent) {
-        // R174：下载完成通知点「安装」→ 先打开应用，到这里立即进安装流程。
-        if (intent.getBooleanExtra(ApkInstaller.EXTRA_INSTALL, false)) {
-            intent.removeExtra(ApkInstaller.EXTRA_INSTALL);
-            App.post(() -> UpdateService.install(this, UpdateState.getFile()), 600);
-            return;
-        }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             VideoActivity.push(this, intent.getStringExtra(Intent.EXTRA_TEXT));
         } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
@@ -780,51 +757,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
                 Notify.show(R.string.elder_exit_hint);
             }
         }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        // R174：启动 / 回到首页挂一次静默检查；已有新版本时补弹（播放中错过的那次）。
-        UpdateState.addListener(mUpdateListener);
-        App.post(mUpdateCheck, UPDATE_CHECK_DELAY);
-        maybePromptUpdate();
-    }
-
-    @Override
-    protected void onPause() {
-        App.removeCallbacks(mUpdateCheck);
-        UpdateState.removeListener(mUpdateListener);
-        super.onPause();
-    }
-
-    /**
-     * 启动自动检查（R174）：只在首页真的在前台时才发请求（播放页在前台时整轮跳过）。
-     */
-    private void runUpdateCheck() {
-        if (!isUpdatePromptable()) return;
-        UpdateCenter.autoCheck();
-    }
-
-    private boolean isUpdatePromptable() {
-        return !isFinishing() && !isDestroyed() && App.activity() == this;
-    }
-
-    /**
-     * 有新版本就弹一次（R174）：按「版本号 + 24 小时」节流，只在真正要弹时记账。
-     */
-    private void maybePromptUpdate() {
-        if (updatePromptShown) return;
-        if (UpdateState.getPhase() != UpdateState.PHASE_AVAILABLE) return;
-        if (!isUpdatePromptable()) return;
-        UpdateInfo info = UpdateState.getInfo();
-        if (info == null || info.versionCode() <= 0) return;
-        long now = System.currentTimeMillis();
-        if (Prefers.getInt(PREF_UPDATE_CODE) == info.versionCode() && now - Prefers.getLong(PREF_UPDATE_AT) < UPDATE_PROMPT_GAP) return;
-        Prefers.put(PREF_UPDATE_CODE, info.versionCode());
-        Prefers.put(PREF_UPDATE_AT, now);
-        updatePromptShown = true;
-        UpdateDialog.create().show(getSupportFragmentManager(), null);
     }
 
     @Override
