@@ -73,11 +73,10 @@
 - **内置壁纸**：设置 → 壁纸源可更换内置壁纸；手机版另有主题色彩设置。
 - **③④ 专有**：开机自启、桌面守护、应用页（置顶 / 隐藏 / 卸载 / 应用信息）、启动与桌面体检页、通知使用权保活（可选）。
 
-### 在线更新
+### 版本更新
 
-- 启动 8 秒后自动静默检查一次；首页前台期间每 30 分钟轮询一次；同一版本 24 小时内最多提醒一次；也可在「设置 → 版本」手动立即检查。
-- 发现新版本后可查看更新日志，选择「自动」或指定下载节点（打开即测速并显示延迟），支持后台下载、通知栏进度与取消。
-- 下载完成会校验完整性，并依次尝试系统安装、会话安装等安装方式；首次安装需按系统提示允许「安装未知应用」。
+- 应用内不提供在线检查更新或下载安装包；设置页「版本更新」会打开版本更新信息页。
+- 电视端没有可用浏览器时会自动显示二维码，用手机扫码打开；手机端直接交给系统浏览器打开。
 
 ### 版本功能对照
 
@@ -121,7 +120,7 @@ adb connect <电视IP>:5555
 adb install -r -d <安装包路径>
 ```
 
-> 部分电视固件会在安装校验阶段拦截。如遇到校验失败，可临时将 `verifier_verify_adb_installs`、`package_verifier_enable` 设为 `0` 后再安装，**安装完成后必须立即恢复原值并读回确认**（默认 `1`）。不确定操作时请使用下方「AI 一键安装提示词」。
+> 部分电视固件会在安装校验阶段拦截。如遇到校验失败，可临时将 `verifier_verify_adb_installs`、`package_verifier_enable` 设为 `0` 后再安装，**安装完成后必须立即恢复原值并读回确认**（默认 `1`）。不确定操作时请改用电视 / 手机本地安装方式。
 
 ### 3. 首次配置片源
 
@@ -211,12 +210,11 @@ adb install -r -d <安装包路径>
 - **应用页**：顶部分类为「全部 / 我的应用 / 已隐藏（n）」，首格固定为「系统设置」。按 OK 打开应用；长按 OK 约 1 秒弹出操作菜单，可执行「放到最前 / 取消置顶 / 隐藏 / 显示 / 卸载应用 / 应用信息」；系统应用不提供卸载入口，隐藏的应用可在顶部「已隐藏」中找回。
 - **启动与桌面体检页**：上下选择项目、OK 跳转对应系统设置；「一键检查并修复」会按顺序处理下一项未完成的设置。
 
-**设置与在线更新**
+**设置与版本更新**
 
-- 电视版设置页包含：长辈设置、点播源、直播源、壁纸源、播放设置、弹幕设置、无痕模式、DoH、备份、恢复、缓存、版本、提交建议。手机版对应项位于底部导航「设置」中，另有主题色彩等选项。
-- 点击「版本」行可立即检查更新；若有新版本会弹出更新提示（更新日志 / 稍后 / 立即更新）。
-- 下载源列表默认选「自动」即可；也可根据延迟选择其它节点或直连。下载在后台进行，通知栏显示进度并可取消；下载完成后按提示安装。
-- 「提交建议」会打开反馈链接；电视端没有浏览器时自动展示二维码，用手机扫码打开。
+- 电视版设置页包含：长辈设置、点播源、直播源、壁纸源、播放设置、弹幕设置、无痕模式、DoH、备份、恢复、缓存、版本、版本更新。手机版对应项位于底部导航「设置」中，另有主题色彩等选项。
+- 「版本」行仅显示当前版本号。
+- 「版本更新」会打开版本更新信息页；电视端没有浏览器时自动展示二维码，用手机扫码打开。
 
 ### 常见问题
 
@@ -226,7 +224,7 @@ adb install -r -d <安装包路径>
 | 提示卡点击无反应 | 提示卡仅作说明，请使用功能行或标题栏的「设置」入口 |
 | 按返回键退不出去 | 首页需在 4 秒内连按三次返回；③ 已设为默认桌面时首页返回无动作属正常 |
 | 安装提示「应用未安装」 | 换同版本的 `armeabi_v7a` 包；或先卸载设备中已有的同包名应用（四个版本包名相同） |
-| 检查更新失败 | 检查更新需访问 GitHub；电视无法访问时可在其它设备下载新包后覆盖安装（数据保留） |
+| 版本更新打不开 | 请确认设备网络正常；电视端没有浏览器时会改为展示二维码，用手机扫码打开即可 |
 | 提示「连接失败，联网后自动重试」 | 数据源本次未取到内容；网络恢复后会自动重试，手机版也可点「重新加载」 |
 | 换源提示「未找到同片的其他站源」 | 在「站源管理」中停用不可用的源，自动换源只会在启用的源中查找 |
 | 一键锁定选不到数据源 / 提示「没有可用的站源」 | 先到「设置 → 长辈设置 → 站源管理」启用至少一个站源；一键锁定的候选池只包含已启用的站源 |
@@ -248,64 +246,9 @@ adb install -r -d <安装包路径>
 5. **③ 桌面版的返回键**：设为默认桌面后，首页按返回键不会退出，这是为了与电视自带桌面保持一致。想换回电视自带桌面，请到系统「设置 → 应用 → 默认应用 → 主屏幕 / 桌面」中修改。
 6. **④ 守护版的放行机制**：桌面出现后 10 秒内连按两次主页键，可临时放行 3 分钟；期间可使用系统设置、相册等其它应用，重新打开本软件后恢复守护。
 7. **ADB 安装与校验器**：使用 ADB 安装时，如为绕过固件校验临时关闭了 `verifier_verify_adb_installs` / `package_verifier_enable`，安装结束后必须恢复原值并读回确认，切勿保持关闭状态。
-8. **在线更新**：自动检查更新需要设备能够访问 GitHub；无法访问时请手动下载对应 Release 的 APK 覆盖安装。同一版本 24 小时内最多提示一次，属正常行为。
+8. **版本更新**：应用内不提供在线检查或下载更新；请进入「设置 → 版本更新」打开信息页查看最新版本（电视端没有浏览器时展示二维码，手机扫码打开）。
 9. **安全提示**：请只使用可信来源的安装包，并按 Release 中的 `MD5.txt` 校验；不要随意添加来源不明的配置地址。
 10. **免责声明**：本项目基于开源项目 [FongMi/TV](https://github.com/FongMi/TV) 修改，按 GPL-3.0 协议发布，版权归原作者所有；本项目为非官方版本，不对使用后果承担责任。
-
-## AI 一键安装提示词
-
-以下提示词适用于能够执行本机命令 / ADB 的 AI 助手或 Agent 软件（如 WorkBuddy、Claude Code、Cursor 等）。
-
-**使用前准备**：
-
-- 电脑与电视（或手机）处于同一局域网，电脑已安装 `adb`（Android platform-tools）；
-- 电视已开启「网络 ADB 调试 / ADB 调试」，并知道电视 IP（如 `192.168.100.7`）；
-- 将下方提示词中 `<设备地址>`、`<目标版本>` 替换为实际值后整段发给 AI。
-
-### 通用提示词（推荐，自动识别设备与位数）
-
-```text
-你是一名 Android 设备运维助手。请通过 ADB 为我在指定设备上安装「看电视（长辈版）」，并完成必要配置与验收。全程禁止卸载任何现有应用、禁止清除应用数据；遇到签名冲突、版本降级失败、权限不足等异常时立即停止并原样报告，不要擅自卸载重装。
-
-设备地址：<设备地址，例如 192.168.100.7:5555>
-目标版本：<自动 / ①手机版 / ②标准电视版 / ③桌面电视版 / ④守护电视版>
-仓库地址：https://github.com/lizi94/watch-tv
-
-版本映射：
-- ① 手机版：tag = v6.8.2-mobile，文件名前缀 = mobile，安装包为 mobile-arm64_v8a.apk 或 mobile-armeabi_v7a.apk
-- ② 标准电视版：tag = v6.8.2-leanback，文件名前缀 = leanback，安装包为 leanback-arm64_v8a.apk 或 leanback-armeabi_v7a.apk
-- ③ 桌面电视版：tag = v6.8.3-home，文件名前缀 = leanback-home，安装包为 leanback-home-arm64_v8a.apk 或 leanback-home-armeabi_v7a.apk
-- ④ 守护电视版：tag = v6.8.3-guard，文件名前缀 = leanback-guard，安装包为 leanback-guard-arm64_v8a.apk 或 leanback-guard-armeabi_v7a.apk
-
-执行步骤（后续所有 adb 命令都加 -s <设备地址>，避免多设备时命令落到错误设备）：
-1. 执行 adb connect <设备地址>，确认 adb devices 中该设备状态为 device；连接失败时提示我检查电视网络 ADB 调试开关与 IP。
-2. 读取 getprop ro.product.model、getprop ro.product.cpu.abilist。若目标版本为「自动」：手机 / 平板选 ①；电视默认选 ④（不接管桌面，兼容性最好）；若我明确要求设为默认桌面则选 ③。若 abilist 包含 arm64-v8a 则选 arm64_v8a.apk，否则选 armeabi_v7a.apk。
-3. 从 https://github.com/lizi94/watch-tv/releases/download/<tag>/<文件名> 下载 APK，并下载同 Release 的 MD5.txt，核对 APK 的 MD5 与 MD5.txt 一致，不一致立即停止。
-4. 读取并记录 settings get global verifier_verify_adb_installs 和 package_verifier_enable 的原值；为避免电视固件校验拦截，安装前将两者临时设为 0 并读回确认，执行 adb install -r -d <APK>；无论安装成功或失败，都必须将两个设置恢复为原值（原值为空或 null 时恢复为 1）并读回确认。安装失败则停止并报告原始报错。
-5. 按版本执行附加配置（包名固定为 com.watchtv.tv，主 Activity 全类名为 com.watchtv.tv/com.fongmi.android.tv.ui.activity.HomeActivity）：
-   - ① / ②：无需额外授权。
-   - ③ / ④：执行 adb shell pm grant com.watchtv.tv android.permission.WRITE_SECURE_SETTINGS；执行 adb shell dumpsys deviceidle whitelist +com.watchtv.tv；尝试 adb shell appops set com.watchtv.tv APP_AUTO_START allow 与 APP_ASSOC_START allow（失败可忽略）；读取现有 settings get secure enabled_accessibility_services，保留原有服务并确保其中包含 com.watchtv.tv/com.fongmi.android.tv.service.HomeGuardService，然后设置 settings put secure accessibility_enabled 1。
-   - ③：尝试 adb shell cmd package set-home-activity com.watchtv.tv/com.fongmi.android.tv.ui.activity.HomeActivity；若命令不受支持则提示我在应用内「设置 → 长辈设置 → 启动与桌面体检」手动设为默认桌面。
-   - ④：禁止设置默认桌面（该版本不声明 HOME）。
-6. 执行 adb shell am start -n com.watchtv.tv/com.fongmi.android.tv.ui.activity.HomeActivity 启动应用，等待约 5 秒，检查 dumpsys window | grep mCurrentFocus 确认前台为本应用，并检查 adb logcat -d -b crash -t 50 无本应用崩溃记录。
-7. 验收并逐项汇报：
-   - dumpsys package com.watchtv.tv | grep versionName（期望 6.8.2，或 6.8.3 / 6.8.3-guard）；
-   - pm path com.watchtv.tv 指向的 base.apk 的 MD5 与下载包一致；
-   - verifier_verify_adb_installs 与 package_verifier_enable 已恢复为安装前原值；
-   - ③④ 额外确认 WRITE_SECURE_SETTINGS 已授权、设备休眠白名单包含包名、无障碍服务已启用；③ 额外确认 resolve-activity 的 HOME 指向本应用。
-8. 不要执行卸载、清除数据、恢复出厂、修改其它应用权限等操作；不要关闭校验器后忘记恢复。完成后用中文汇总每一步结果与最终状态。
-```
-
-### 分版本提示词
-
-将下方对应版本的一行替换为「目标版本」，即可直接与上面的通用提示词一起使用：
-
-- **① 手机版**：`目标版本：①手机版`（对应 Release `v6.8.2-mobile`，无需额外授权）
-- **② 标准电视版**：`目标版本：②标准电视版`（对应 Release `v6.8.2-leanback`，无需额外授权）
-- **③ 桌面电视版**：`目标版本：③桌面电视版`（对应 Release `v6.8.3-home`，会申请无障碍、加入白名单并尝试设为默认桌面）
-- **④ 守护电视版**：`目标版本：④守护电视版`（对应 Release `v6.8.3-guard`，会申请无障碍、加入白名单，但不设置默认桌面）
-
-> 提示：手机版若使用无线 ADB，通常需要先在「开发者选项 → 无线调试」中完成配对；普通 USB 调试可直接连接。AI 执行过程中涉及系统权限修改的命令，请确认其输出的每一步结果后再继续。
 
 ## 开发与构建
 
